@@ -106,6 +106,7 @@ h2.sec::after{content:"";flex:1;height:1px;background:var(--line)} h2{font-size:
 .ms-b.on{border-color:var(--green);background:var(--green-50);font-weight:700}
 .ms-p{position:absolute;z-index:30;top:calc(100% + 4px);left:0;min-width:240px;max-height:340px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-lg);padding:8px 10px}
 .ms-o{display:flex;gap:8px;align-items:center;padding:5px 2px;font-size:13px;cursor:pointer;white-space:nowrap}.ms-o input{width:auto}
+.sol-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .nota{border-left:3px solid var(--green-100);padding:6px 10px;margin:8px 0;background:var(--surface-2);border-radius:0 8px 8px 0}
 .nota .who{font-size:12px;color:var(--ink-3)}.nota .txt{white-space:pre-wrap;margin-top:2px}.nota textarea{width:100%}
 .eta-in{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3);margin-left:4px}
@@ -324,7 +325,7 @@ const EVENTOS = {
   manager:"Al solicitante: decisión del manager", aprobacion:"Al aprobador (CEO): solicitud de aprobación",
   decision:"Al solicitante y al manager: decisión del CEO", nuevo:"Al encargado: solicitud asignada a su cola",
   info:"Al solicitante: Pricing necesita información", comentario:"Comentario nuevo (a la otra parte)",
-  eta:"Al solicitante: Pricing define o cambia la fecha estimada", reenviado:"Al encargado: el solicitante respondió y reenvió", nota:"Al solicitante: Pricing agregó una nota de seguimiento", devuelto:"Al manager: el encargado le devuelve una solicitud", estado:"Al solicitante: su solicitud cambia de estado", cierre:"Al solicitante: ticket cerrado", cancelado:"A quien la tenía: el solicitante la canceló", cierre_manager:"Al manager: ticket cerrado", acceso:"Al administrador: alguien solicita acceso",
+  eta:"Al solicitante: Pricing define o cambia la fecha estimada", reenviado:"Al encargado: el solicitante respondió y reenvió", nota:"Al solicitante: Pricing agregó una nota de seguimiento", solicitante:"Al nuevo solicitante: Pricing pasó la solicitud a su nombre", devuelto:"Al manager: el encargado le devuelve una solicitud", estado:"Al solicitante: su solicitud cambia de estado", cierre:"Al solicitante: ticket cerrado", cancelado:"A quien la tenía: el solicitante la canceló", cierre_manager:"Al manager: ticket cerrado", acceso:"Al administrador: alguien solicita acceso",
   bienvenida:"Al usuario nuevo: ya tiene acceso", codigo:"Código de ingreso (no se guarda copia)", prueba:"Correo de prueba"
 };
 const VARIABLES = ["codigo","titulo","tipo","cliente","prioridad","estado","estado_anterior","descripcion","solicitante","encargado","vencimiento","eta",
@@ -352,6 +353,7 @@ const CFG_DEFAULT = {
     comentario:{asunto:"Nuevo comentario en {codigo}", cuerpo:"{autor} comentó en {codigo} · {titulo}:\n\n{comentario}\n\n{link}"},
     estado:{asunto:"Tu solicitud {codigo} ahora está: {estado}", cuerpo:"Hola {solicitante},\n\nTu solicitud {codigo} · {titulo} cambió de estado:\n{estado_anterior} → {estado}\n\nFecha estimada: {eta}\nAtendida por: {encargado}\n\nPuedes ver su avance aquí:\n{link}"},
     devuelto:{asunto:"Solicitud devuelta para tu revisión · {codigo}", cuerpo:"Hola {manager},\n\n{autor} devolvió la solicitud {codigo} · {titulo} de {solicitante} para que la revises de nuevo.\n\nMotivo: {comentario}\n\nSi necesita {aprobacion}, márcalo al aprobarla.\n\n{link}"},
+    solicitante:{asunto:"Ahora eres el solicitante de {codigo}", cuerpo:"Hola {solicitante},\n\n{autor} te registró como solicitante de esta solicitud de Pricing. Desde ahora recibirás sus avisos y la verás en Mis solicitudes.\n\nSolicitud: {codigo} · {titulo}\nTipo: {tipo}\nEstado: {estado}\nFecha estimada: {eta}\n\n{link}"},
     nota:{asunto:"Nueva nota en tu solicitud {codigo}", cuerpo:"Hola {solicitante},\n\n{autor} agregó una nota de seguimiento a tu solicitud {codigo} · {titulo}.\n\nNota:\n{comentario}\n\nEstado: {estado}\nFecha estimada: {eta}\n\n{link}"},
     reenviado:{asunto:"{solicitante} respondió · {codigo}", cuerpo:"Hola {encargado},\n\n{solicitante} respondió a la información que pediste en {codigo} · {titulo}:\n\n{comentario}\n\nLa solicitud volvió a tu cola (estado: {estado}) sin pasar de nuevo por revisión.\n\n{link}"},
     eta:{asunto:"Fecha estimada para tu solicitud {codigo}", cuerpo:"Hola {solicitante},\n\nEl equipo de Pricing estima que tu solicitud {codigo} · {titulo} estará lista el {eta}.\n\nAtendida por: {encargado}\n\nPuedes ver su avance aquí:\n{link}"},
@@ -548,6 +550,7 @@ const API_SB = {
   async revisar(id, dec, ceo, com){ return uno(chk(await sb.rpc("pricing_revisar",{p_ticket:id, p_decision:dec, p_requiere_ceo:!!ceo, p_comentario:com||null}))); },
   async solicitarAprob(id, nota){ return uno(chk(await sb.rpc("pricing_solicitar_aprobacion",{p_ticket:id, p_nota:nota||null}))); },
   async devolver(id, motivo){ return uno(chk(await sb.rpc("pricing_devolver_manager",{p_ticket:id, p_motivo:motivo}))); },
+  async cambiarSolicitante(id, email, motivo){ return uno(chk(await sb.rpc("pricing_cambiar_solicitante",{p_ticket:id, p_email:email, p_motivo:motivo||null}))); },
   async resolverAprob(id, dec, com){ return uno(chk(await sb.rpc("pricing_resolver_aprobacion",{p_ticket:id, p_decision:dec, p_comentario:com||null}))); },
   async cerrar(id, res, horas, txt){ return uno(chk(await sb.rpc("pricing_cerrar",{p_ticket:id, p_resultado:res, p_horas:horas, p_resolucion:txt}))); },
   async reabrir(id, motivo){ return uno(chk(await sb.rpc("pricing_reabrir",{p_ticket:id, p_motivo:motivo}))); },
@@ -835,6 +838,16 @@ const API_DEMO = {
     else if(antes!==t.estado && !t.cerrado_at && !["Revisión manager","Pendiente aprobación"].includes(antes)) Demo.notificar(t, "estado", t.solicitante_email, {estado_anterior:antes});
     if(t.asignado_email!==asig) Demo.notificar(t, "nuevo", t.asignado_email);
     Demo.save(); return clon(t);
+  },
+  async cambiarSolicitante(id, email, motivo){
+    if(!["manager","encargado","admin"].includes(S.me.rol)) throw new Error("Solo el manager o el encargado de Pricing pueden cambiar el solicitante");
+    const t = Demo.t(id), u = Demo.db.usuarios.find(x => lower(x.email)===lower(email));
+    if(!u) throw new Error("Ese correo no es un usuario de Pricing Desk; primero debe estar registrado");
+    if(!u.activo) throw new Error("Ese usuario está desactivado");
+    if(lower(t.solicitante_email)===lower(email)) throw new Error("Esa persona ya es la solicitante");
+    const ant = t.solicitante_email; Object.assign(t, {solicitante_id:u.id, solicitante_email:lower(u.email)});
+    Demo.log(id, "Cambio de solicitante", null, ant, lower(u.email), motivo||null);
+    Demo.notificar(t, "solicitante", lower(u.email), {autor:S.me.nombre||S.me.email, comentario:motivo||"—"}); Demo.save(); return clon(t);
   },
   async devolver(id, motivo){
     const t = Demo.t(id), cfg = Demo.db.cfg; motivo = (motivo||"").trim();
@@ -2154,6 +2167,7 @@ async function abrirDetalle(id){
   const equipo = staff() || lower(t.asignado_email)===S.me.email, verNotas = (equipo || esMio(t)) && (enCola(t) || esCerrado(t));
   try{ [bit, adj, notas] = await Promise.all([API.bitacora(id), API.adjuntos(id), verNotas ? API.notas(id) : []]); }catch(e){ fallo(e); }
   const st = staff() || lower(t.asignado_email)===S.me.email, cerrado = esCerrado(t), a = st ? alertaDe(t) : null, ap = S.cfg.aprobacion;
+  const puedeCambiarSol = ["manager","encargado","admin"].includes(rol());   // cambiar el solicitante: cualquier etapa
   const editSol = !st && solicitantePuedeEditar(t);
   const v = (k, d="—") => t[k]==null || t[k]==="" ? d : t[k];
   const pos = colaGlobal().findIndex(x => x.id===id) + 1;
@@ -2254,6 +2268,8 @@ async function abrirDetalle(id){
     <div class="det">
       <div class="grid" style="gap:14px;align-content:start">
         ${cierre}${colaBox}
+        ${puedeCambiarSol ? `<div class="sol-line"><span class="muted small">Solicitante:</span> <b>${esc(nombreDe(t.solicitante_email))}</b>
+          <button class="btn sm" id="a_sol" title="Pasa la solicitud a nombre de otra persona registrada (solo cambia a quién le llegan los avisos; el flujo sigue igual)">Reasignar</button></div>` : ""}
         <div class="card flat">${campos}${acciones}</div>
         <div class="card flat"><h3>Archivos</h3>
           <div>${adj.length ? adj.map(x=>`<div class="row small" style="padding:4px 0"><a href="#" data-ruta="${esc(x.ruta)}">📎 ${esc(x.nombre)}</a><span class="muted">${esc(nombreDe(x.subido_por))} · ${fFecha(x.created_at)}</span></div>`).join("") : `<div class="muted small">Sin archivos.</div>`}</div>
@@ -2296,6 +2312,25 @@ async function abrirDetalle(id){
   const marcaEta = () => { const l = $("#e_eta_lbl"); if(!l) return; const e = $("#e_estado")?.value || t.estado;
     l.innerHTML = "Fecha estimada de entrega (ETA)" + (enCola(t) && etaObligatoria(e) ? ' <b style="color:var(--brick)">*</b>' : ' <span class="muted">(opcional en este estado)</span>'); };
   marcaEta(); $("#e_estado") && ($("#e_estado").onchange = marcaEta);
+  $("#a_sol") && ($("#a_sol").onclick = () => {
+    const cand = S.usuarios.filter(u => u.activo && lower(u.email)!==lower(t.solicitante_email))
+      .sort((x,y) => (x.nombre||x.email).localeCompare(y.nombre||y.email));
+    if(!cand.length) return toast("No hay otros usuarios registrados", true);
+    const pop = document.createElement("div"); pop.className = "ov"; pop.style.zIndex = 60; pop.style.alignItems = "center";
+    pop.innerHTML = `<div class="modal narrow" style="max-width:420px"><h3 style="margin:0 0 4px">Reasignar solicitante</h3>
+      <p class="muted small" style="margin:0 0 12px">Se le avisará por correo. El flujo de la solicitud no cambia.</p>
+      <select id="sol_sel" style="width:100%"><option value="">Elige a la persona…</option>${cand.map(u => `<option value="${esc(lower(u.email))}">${esc(u.nombre||u.email)} · ${esc(lower(u.email))}</option>`).join("")}</select>
+      <div class="row" style="gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn sm" id="sol_no">Cancelar</button><button class="btn sm pri" id="sol_go">Reasignar</button></div></div>`;
+    document.body.appendChild(pop);
+    const cerrar = () => pop.remove();
+    pop.onmousedown = e => { if(e.target === pop) cerrar(); };
+    pop.addEventListener("keydown", e => { if(e.key === "Escape"){ e.stopPropagation(); cerrar(); } });
+    $("#sol_sel", pop).focus();
+    $("#sol_no", pop).onclick = cerrar;
+    $("#sol_go", pop).onclick = async ev => { const nuevo = $("#sol_sel", pop).value; if(!nuevo) return toast("Elige a la persona", true);
+      try{ await conBoton(ev.currentTarget, () => API.cambiarSolicitante(id, nuevo, ""));
+        cerrar(); toast(`Ahora la solicitud está a nombre de ${nombreDe(nuevo)} · se le avisó por correo`); await recargarDetalle(); }catch(err){ fallo(err); } };
+  });
   $("#a_reasig") && ($("#a_reasig").onclick = () => {
     const ops = S.usuarios.filter(u => ["encargado","manager","admin"].includes(u.rol) && u.activo && lower(u.email)!==lower(t.asignado_email))
       .map(u => `<option value="${esc(lower(u.email))}">${esc(u.nombre||u.email)} · ${esc(ROLES[u.rol])}</option>`).join("");
@@ -2370,6 +2405,7 @@ function evento(b){
     case "Adjunto": txt = `Adjuntó <b>${esc(b.valor_nuevo)}</b>`; break;
     case "Información solicitada": cls="a"; txt = "Pidió información al solicitante"; break;
     case "Respuesta del solicitante": cls="c"; txt = "Respondió y reenvió la solicitud a Pricing"; break;
+    case "Cambio de solicitante": cls="a"; txt = `Cambió el solicitante: ${esc(nombreDe(b.valor_anterior))} → <b>${esc(nombreDe(b.valor_nuevo))}</b>`; break;
     case "Devolución al manager": cls="a"; txt = `Devolvió la solicitud al manager <b>${esc(nombreDe(b.valor_nuevo))}</b>`; break;
     default: txt = esc(b.accion);
   }
