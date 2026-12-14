@@ -108,6 +108,10 @@ h2.sec::after{content:"";flex:1;height:1px;background:var(--line)} h2{font-size:
 .ms-o{display:flex;gap:8px;align-items:center;padding:5px 2px;font-size:13px;cursor:pointer;white-space:nowrap}.ms-o input{width:auto}
 .sol-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .pv{display:grid;gap:8px;margin-top:6px}.pv-i{display:flex;gap:10px;align-items:flex-start}.pv-i .tag{flex:none;min-width:78px;text-align:center}
+.gsel{display:grid;gap:10px;padding:4px 0 6px}
+.gsel button{border:1.5px solid var(--line);background:var(--surface);border-radius:12px;padding:14px 16px;text-align:left;cursor:pointer;font:inherit;transition:border-color .15s,background .15s}
+.gsel button:hover{border-color:var(--ink);background:var(--surface-2)}
+.gsel button b{display:block;font-size:16px;margin-bottom:2px}.gsel button span{font-size:12.5px;color:var(--ink-3)}
 .flujo{font-size:13px;line-height:1.6}.flujo .fx{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);margin:2px 0}
 .flujo .fx.err{border-color:var(--brick);color:var(--brick)}
 .nota{border-left:3px solid var(--green-100);padding:6px 10px;margin:8px 0;background:var(--surface-2);border-radius:0 8px 8px 0}
@@ -1296,7 +1300,7 @@ function pintarApp(silencioso=false){
     </header>
     <main id="main"></main>`;
   $$("[data-tab]").forEach(b => b.onclick = () => { S.tab = b.dataset.tab; pintarApp(); window.scrollTo(0,0); });
-  $("#nuevo").onclick = abrirNuevo;
+  $("#nuevo").onclick = () => abrirNuevo();
   $("#bell").onclick = panelNotif;
   $("#mipin") && ($("#mipin").onclick = () => pintarCambioPin(false));
   $("#salir").onclick = async () => { await API.salir(); S.me=null; S.user=null; DEMO ? pintarLogin() : location.reload(); };
@@ -1396,7 +1400,7 @@ function vMis(){
   $$("[data-cancel]").forEach(b => b.onclick = async ev => { ev.stopPropagation(); const t = S.tickets.find(x => x.id===+b.dataset.cancel);
     const m = prompt(`¿Cancelar ${t.codigo}? Puedes indicar el motivo (opcional):`, ""); if(m===null) return;
     try{ await conBoton(b, () => API.cancelar(t.id, m)); toast(`${t.codigo} cancelada`); await refrescar(); }catch(e){ fallo(e); } });
-  $("#mis-nueva").onclick = abrirNuevo; $("#mis-nueva2") && ($("#mis-nueva2").onclick = e => { e.preventDefault(); abrirNuevo(); });
+  $("#mis-nueva").onclick = () => abrirNuevo(); $("#mis-nueva2") && ($("#mis-nueva2").onclick = e => { e.preventDefault(); abrirNuevo(); });
 }
 
 /* =====================================================================
@@ -2394,18 +2398,26 @@ function imprimirAuditoria(t, bit, adj, notas){
 }
 
 /* ---------- Nueva solicitud ---------- */
-function abrirNuevo(){
+function abrirNuevo(gid){
   const rv = S.cfg.revision || {}, mgr = rv.default_email;
-  const conGrupos = hayGrupos(), gs = conGrupos ? gruposPermitidos() : [];
-  if(conGrupos && !gs.length) return toast("Todavía no tienes habilitado ningún grupo de solicitudes. Pídeselo al administrador.", true);
-  const tiposN = conGrupos ? gs.flatMap(g => tiposDeGrupo(g.id)) : tiposActivos();
+  const conGrupos = hayGrupos(), todos = conGrupos ? gruposPermitidos() : [];
+  if(conGrupos && !todos.length) return toast("Todavía no tienes habilitado ningún grupo de solicitudes. Pídeselo al administrador.", true);
+  if(conGrupos && !gid && todos.length===1) gid = todos[0].id;
+  // 1) Primero se elige la categoría (Marketing, Comercial…)
+  if(conGrupos && !gid){
+    modal(`<div class="modal-h"><div><h1>Nueva solicitud de Pricing</h1><div class="muted small">¿Qué tipo de solicitud vas a hacer?</div></div><button class="x">×</button></div>
+      <div class="gsel">${todos.map(g => `<button type="button" data-g="${esc(g.id)}"><b>${esc(g.nombre)}</b><span>${tiposDeGrupo(g.id).map(esc).join(" · ")}</span></button>`).join("")}</div>`, "narrow");
+    $$(".gsel [data-g]").forEach(b => b.onclick = () => abrirNuevo(b.dataset.g));
+    return;
+  }
+  const gs = conGrupos ? todos.filter(g => g.id===gid) : [];
+  const tiposN = conGrupos ? tiposDeGrupo(gid) : tiposActivos();
   const grupoTipo = tp => tipoCfg(tp)?.grupo;
   modal(`
-    <div class="modal-h"><div><h1>Nueva solicitud de Pricing</h1><div class="muted small">Para solicitudes que no son SPA, SPE ni SDE.</div></div><button class="x">×</button></div>
+    <div class="modal-h"><div><h1>Nueva solicitud de Pricing</h1><div class="muted small">${conGrupos
+      ? `<b>${esc(gs[0].nombre)}</b>${todos.length>1 ? ` · <a href="#" id="ncambiar">cambiar</a>` : ""}` : "Para solicitudes que no son SPA, SPE ni SDE."}</div></div><button class="x">×</button></div>
     <form class="form" id="fnuevo">
-      <label class="f full">Tipo de solicitud<select id="ntipo" required>${conGrupos
-        ? `<option value="">— Selecciona —</option>` + gs.map(g => `<optgroup label="${esc(g.nombre)}">${tiposDeGrupo(g.id).map(x => `<option>${esc(x)}</option>`).join("")}</optgroup>`).join("")
-        : tiposN.map(x=>`<option>${esc(x)}</option>`).join("")}</select></label>
+      <label class="f full">Tipo de solicitud<select id="ntipo" required>${conGrupos && tiposN.length>1 ? `<option value="">— Selecciona —</option>` : ""}${tiposN.map(x=>`<option>${esc(x)}</option>`).join("")}</select></label>
       <label class="f full hidden" id="nsub-w">Subcategoría<select id="nsub"></select></label>
       <label class="f full hidden" id="npais-w">País<select id="npais"><option value="">— Selecciona el país —</option>${paisesAct().map(p => `<option>${esc(p.nombre)}</option>`).join("")}</select></label>
       <label class="f full hidden" id="notro-w">Especifica el tipo<input type="text" id="notro"></label>
@@ -2420,6 +2432,7 @@ function abrirNuevo(){
       <div class="full row" style="justify-content:flex-end"><button type="button" class="btn" id="ncancel">Cancelar</button><button class="btn pri" type="submit" id="ncrear">Enviar solicitud</button></div>
     </form>`);
   $("#ncancel").onclick = cerrarModal;
+  $("#ncambiar") && ($("#ncambiar").onclick = e => { e.preventDefault(); abrirNuevo(); });
   const hint0 = $("#nflujo").innerHTML;
   const pintarCampos = () => { const tp = $("#ntipo").value, gid = grupoTipo(tp);
     $("#notro-w").classList.toggle("hidden", tp!=="Otros"); $("#ncampos").innerHTML = tp ? camposHTML(tp, {}, "nc") : "";
