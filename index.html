@@ -107,6 +107,9 @@ h2.sec::after{content:"";flex:1;height:1px;background:var(--line)} h2{font-size:
 .ms-p{position:absolute;z-index:30;top:calc(100% + 4px);left:0;min-width:240px;max-height:340px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-lg);padding:8px 10px}
 .ms-o{display:flex;gap:8px;align-items:center;padding:5px 2px;font-size:13px;cursor:pointer;white-space:nowrap}.ms-o input{width:auto}
 .sol-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pv{display:grid;gap:8px;margin-top:6px}.pv-i{display:flex;gap:10px;align-items:flex-start}.pv-i .tag{flex:none;min-width:78px;text-align:center}
+.flujo{font-size:13px;line-height:1.6}.flujo .fx{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);margin:2px 0}
+.flujo .fx.err{border-color:var(--brick);color:var(--brick)}
 .nota{border-left:3px solid var(--green-100);padding:6px 10px;margin:8px 0;background:var(--surface-2);border-radius:0 8px 8px 0}
 .nota .who{font-size:12px;color:var(--ink-3)}.nota .txt{white-space:pre-wrap;margin-top:2px}.nota textarea{width:100%}
 .eta-in{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3);margin-left:4px}
@@ -286,7 +289,8 @@ td.r,th.r{text-align:right}
 /* =====================================================================
    Catálogos
    ===================================================================== */
-let TIPOS = [   // se reemplaza por los tipos de Configuración → Formulario
+// Tipos anteriores a los grupos (versión 13): quedan inactivos en el grupo "Anteriores"
+const TIPOS_ANT = [
   "Análisis para reposicionamiento de precios",
   "Análisis especiales de precios y paquetes de venta",
   "Propuestas de precios para estrategias marketing",
@@ -296,26 +300,27 @@ let TIPOS = [   // se reemplaza por los tipos de Configuración → Formulario
   "Autorización para aplicar descuentos de política o adicionales",
   "Otros"
 ];
+let TIPOS = ["Reposicionamiento","Precios de Introducción","Descuentos de política","Descuentos adicionales"];   // se reemplaza por Configuración → Formulario
 // Estados de la cola del encargado: fijos (En cola, En análisis, En espera de información) + los que configure el equipo
 const CERRADOS = ["Completado","Rechazado","Cancelado"];
 const ESTADOS_FIJOS_TRABAJO = ["En cola","En análisis"];
 let ABIERTOS_EDIT = [...ESTADOS_FIJOS_TRABAJO, "En espera de información"];
-let ESTADOS = ["Revisión manager", "Pendiente aprobación", ...ABIERTOS_EDIT, ...CERRADOS];
+let ESTADOS = ["Aprobación previa", "Revisión manager", "Pendiente aprobación", ...ABIERTOS_EDIT, ...CERRADOS];
 const estadosTrabajo = () => [...ESTADOS_FIJOS_TRABAJO, ...((S.cfg?.estados?.lista)||[]).filter(x => !ESTADOS_FIJOS_TRABAJO.includes(x))];
 function aplicarEstados(){
   const extra = estadosTrabajo().slice(ESTADOS_FIJOS_TRABAJO.length);
   ABIERTOS_EDIT = [...ESTADOS_FIJOS_TRABAJO, ...extra, "En espera de información"];
-  ESTADOS = ["Revisión manager", "Pendiente aprobación", ...ABIERTOS_EDIT, ...CERRADOS];
+  ESTADOS = ["Aprobación previa", "Revisión manager", "Pendiente aprobación", ...ABIERTOS_EDIT, ...CERRADOS];
 }
 // ETA obligatoria según el estado (configurable en Configuración → Estados de trabajo)
 const sinEtaLista = () => (S.cfg?.estados?.sin_eta) || ["En espera de información"];
 const etaObligatoria = e => esEstadoCola(e) && !sinEtaLista().includes(e);
-const esEstadoCola = e => !!e && !["Revisión manager","Pendiente aprobación", ...CERRADOS].includes(e);
+const esEstadoCola = e => !!e && !["Aprobación previa","Revisión manager","Pendiente aprobación", ...CERRADOS].includes(e);
 const enCola = t => !esCerrado(t) && esEstadoCola(t.estado);
 const PRIORIDADES = ["Baja","Media","Alta","Urgente"];
 const MONEDAS = ["USD","CRC","MXN","EUR"];
 const ROLES = {solicitante:"Solicitante", encargado:"Encargado Pricing", manager:"Manager Pricing", aprobador:"Aprobador", admin:"Administrador"};
-const CAMPOS = {tipo:"Tipo", tipo_otro:"Detalle tipo", titulo:"Título", descripcion:"Descripción", cliente:"Cliente",
+const CAMPOS = {tipo:"Tipo", subtipo:"Subcategoría", pais:"País", tipo_otro:"Detalle tipo", titulo:"Título", descripcion:"Descripción", cliente:"Cliente",
   linea_producto:"Línea de producto", prioridad:"Prioridad", estado:"Estado", asignado_email:"Encargado de Pricing",
   fecha_eta:"Fecha estimada (ETA)", fecha_vencimiento:"Vencimiento (anterior)", monto_impacto:"Monto de impacto", moneda:"Moneda",
   descuento_pct:"Descuento %", manager_email:"Manager revisor", manager_estado:"Revisión del manager", requiere_aprobacion:"Requiere aprobación", aprob_email:"Aprobador",
@@ -326,13 +331,26 @@ const EVENTOS = {
   decision:"Al solicitante y al manager: decisión del CEO", nuevo:"Al encargado: solicitud asignada a su cola",
   info:"Al solicitante: Pricing necesita información", comentario:"Comentario nuevo (a la otra parte)",
   eta:"Al solicitante: Pricing define o cambia la fecha estimada", reenviado:"Al encargado: el solicitante respondió y reenvió", nota:"Al solicitante: Pricing agregó una nota de seguimiento", solicitante:"Al nuevo solicitante: Pricing pasó la solicitud a su nombre", devuelto:"Al manager: el encargado le devuelve una solicitud", estado:"Al solicitante: su solicitud cambia de estado", cierre:"Al solicitante: ticket cerrado", cancelado:"A quien la tenía: el solicitante la canceló", cierre_manager:"Al manager: ticket cerrado", acceso:"Al administrador: alguien solicita acceso",
+  previa:"Al aprobador previo (director, gerente de país…): solicitud por aprobar", previa_decision:"Al solicitante: decisión de un aprobador previo",
   bienvenida:"Al usuario nuevo: ya tiene acceso", codigo:"Código de ingreso (no se guarda copia)", prueba:"Correo de prueba"
 };
-const VARIABLES = ["codigo","titulo","tipo","cliente","prioridad","estado","estado_anterior","descripcion","solicitante","encargado","vencimiento","eta",
+const VARIABLES = ["codigo","titulo","tipo","grupo","subtipo","pais","paso","cliente","prioridad","estado","estado_anterior","descripcion","solicitante","encargado","vencimiento","eta",
   "monto","descuento","horas","resolucion","resultado","aprobacion","aprobador","manager","nota","comentario","decision","siguiente","autor","persona","correo","codigo_acceso","detalle","link"];
 const TIPOS_CAMPO = {texto:"Texto corto", parrafo:"Párrafo", numero:"Número", fecha:"Fecha", lista:"Lista de opciones", si_no:"Sí / No"};
+const SUBTIPOS_DA = ["Paquete de Proyecto","Upgrade de línea","Precio de competencia","Proyecto Especial","Descuento adicional distribución"];
 const CFG_DEFAULT = {
-  formulario:{tipos:TIPOS.map(n => ({nombre:n, activo:true, campos:[]}))},
+  formulario:{tipos:[
+    {nombre:"Reposicionamiento", grupo:"mkt", activo:true, campos:[], subtipos:[]},
+    {nombre:"Precios de Introducción", grupo:"mkt", activo:true, campos:[], subtipos:[]},
+    {nombre:"Descuentos de política", grupo:"com", activo:true, campos:[], subtipos:[]},
+    {nombre:"Descuentos adicionales", grupo:"com", activo:true, campos:[], subtipos:SUBTIPOS_DA.map(n => ({nombre:n, activo:true}))},
+    ...TIPOS_ANT.map(n => ({nombre:n, grupo:"ant", activo:false, campos:[], subtipos:[]}))]},
+  // Grupos de solicitudes y su flujo de aprobaciones previas (antes del manager de Pricing)
+  flujos:{grupos:[
+    {id:"mkt", nombre:"Solicitudes Marketing", activo:true, pide_pais:false, pasos:[{nombre:"Director de Marketing", tipo:"fijo", email:""}]},
+    {id:"com", nombre:"Solicitudes Comercial", activo:true, pide_pais:true, pasos:[{nombre:"Gerente de país", tipo:"pais", email:""},{nombre:"Director Comercial", tipo:"fijo", email:""}]},
+    {id:"ant", nombre:"Anteriores", activo:false, pide_pais:false, pasos:[]}]},
+  paises:{lista:["Costa Rica","Panamá","Nicaragua","Guatemala","El Salvador","República Dominicana","Caribe"].map(n => ({nombre:n, activo:true, gerente_email:""}))},
   estados:{lista:[]},
   aprobacion:{titulo:"Aprobación CEO", nombre:"", cargo:"CEO", email:""},
   revision:{default_email:"", por_tipo:{}},     // manager que revisa
@@ -353,6 +371,8 @@ const CFG_DEFAULT = {
     comentario:{asunto:"Nuevo comentario en {codigo}", cuerpo:"{autor} comentó en {codigo} · {titulo}:\n\n{comentario}\n\n{link}"},
     estado:{asunto:"Tu solicitud {codigo} ahora está: {estado}", cuerpo:"Hola {solicitante},\n\nTu solicitud {codigo} · {titulo} cambió de estado:\n{estado_anterior} → {estado}\n\nFecha estimada: {eta}\nAtendida por: {encargado}\n\nPuedes ver su avance aquí:\n{link}"},
     devuelto:{asunto:"Solicitud devuelta para tu revisión · {codigo}", cuerpo:"Hola {manager},\n\n{autor} devolvió la solicitud {codigo} · {titulo} de {solicitante} para que la revises de nuevo.\n\nMotivo: {comentario}\n\nSi necesita {aprobacion}, márcalo al aprobarla.\n\n{link}"},
+    previa:{asunto:"{paso}: aprobación requerida · {codigo} · {titulo}", cuerpo:"Hola {aprobador},\n\n{solicitante} envió una solicitud de Pricing ({grupo}) que requiere tu aprobación como {paso}.\n\nSolicitud: {codigo} · {titulo}\nTipo: {tipo}\nPrioridad: {prioridad}\n{detalle}\n\nDescripción:\n{descripcion}\n\nApruébala o recházala aquí:\n{link}"},
+    previa_decision:{asunto:"{aprobador} {decision} tu solicitud {codigo}", cuerpo:"Hola {solicitante},\n\n{aprobador} ({paso}) {decision} tu solicitud {codigo} · {titulo}.\n\nComentario: {comentario}\n\n{siguiente}\n\n{link}"},
     solicitante:{asunto:"Ahora eres el solicitante de {codigo}", cuerpo:"Hola {solicitante},\n\n{autor} te registró como solicitante de esta solicitud de Pricing. Desde ahora recibirás sus avisos y la verás en Mis solicitudes.\n\nSolicitud: {codigo} · {titulo}\nTipo: {tipo}\nEstado: {estado}\nFecha estimada: {eta}\n\n{link}"},
     nota:{asunto:"Nueva nota en tu solicitud {codigo}", cuerpo:"Hola {solicitante},\n\n{autor} agregó una nota de seguimiento a tu solicitud {codigo} · {titulo}.\n\nNota:\n{comentario}\n\nEstado: {estado}\nFecha estimada: {eta}\n\n{link}"},
     reenviado:{asunto:"{solicitante} respondió · {codigo}", cuerpo:"Hola {encargado},\n\n{solicitante} respondió a la información que pediste en {codigo} · {titulo}:\n\n{comentario}\n\nLa solicitud volvió a tu cola (estado: {estado}) sin pasar de nuevo por revisión.\n\n{link}"},
@@ -417,7 +437,7 @@ const staff = () => ["encargado","manager","admin"].includes(rol());
 const aprobTitulo = () => S.cfg.aprobacion.titulo || "Aprobación";
 const esAprobadorDe = t => t.aprob_estado==="Pendiente" && (lower(t.aprob_email)===S.me.email || ["admin","aprobador"].includes(rol()));
 const esMio = t => t.solicitante_id===S.user.id;
-const solicitantePuedeEditar = t => esMio(t) && ["Revisión manager","En espera de información"].includes(t.estado);
+const solicitantePuedeEditar = t => esMio(t) && ["Aprobación previa","Revisión manager","En espera de información"].includes(t.estado);
 const puedeCerrar = t => enCola(t) && (staff() || lower(t.asignado_email)===S.me.email);
 const esRevisorDe = t => t.manager_estado==="Pendiente" && t.estado==="Revisión manager" && (lower(t.manager_email)===S.me.email || rol()==="admin");
 const misRevisiones = () => S.tickets.filter(t => t.manager_estado==="Pendiente" && t.estado==="Revisión manager" && lower(t.manager_email)===S.me.email);
@@ -443,7 +463,7 @@ const tagAlerta = a => !a ? "" : `<span class="tag ${a==="Atrasada"?"t-brick":a=
 const diasAtraso = t => { if(!t.fecha_eta) return 0; const fin = esCerrado(t) ? dia(t.cerrado_at) : hoy(); return Math.max(0, diasEntre(t.fecha_eta, fin)); };
 const puedeEta = t => enCola(t) && (staff() || lower(t.asignado_email)===S.me.email);
 function tagEstado(e){
-  const c = {"Revisión manager":"t-olive","En cola":"t-slate","En análisis":"t-slate","En espera de información":"t-olive","Pendiente aprobación":"t-olive",
+  const c = {"Aprobación previa":"t-olive","Revisión manager":"t-olive","En cola":"t-slate","En análisis":"t-slate","En espera de información":"t-olive","Pendiente aprobación":"t-olive",
     "Completado":"t-green","Rechazado":"t-brick","Cancelado":"t-gray"}[e] || "t-gray";
   return `<span class="tag ${c}">${esc(e)}</span>`;
 }
@@ -455,6 +475,36 @@ function tagAprob(t){
 const tagPrio = p => `<span class="tag ${({Urgente:"t-brick",Alta:"t-olive",Media:"t-slate",Baja:"t-gray"})[p]}">${esc(p)}</span>`;
 const tiposActivos = () => (S.cfg.formulario?.tipos || []).filter(x => x.activo !== false).map(x => x.nombre);
 const camposDe = tipo => ((S.cfg.formulario?.tipos || []).find(x => x.nombre===tipo)?.campos) || [];
+// ---- Grupos, subtipos, países y aprobaciones previas (versión 13)
+const grupos = () => (S.cfg.flujos?.grupos || []);
+const grupoDe = id => grupos().find(g => g.id===id);
+const grupoNom = id => grupoDe(id)?.nombre || id || "";
+const tipoCfg = n => (S.cfg.formulario?.tipos || []).find(x => x.nombre===n);
+const hayGrupos = () => (S.cfg.formulario?.tipos || []).some(x => x.grupo);
+const tiposDeGrupo = gid => (S.cfg.formulario?.tipos || []).filter(x => x.activo!==false && x.grupo===gid).map(x => x.nombre);
+const subtiposAct = n => (tipoCfg(n)?.subtipos || []).filter(x => x.activo!==false).map(x => x.nombre);
+const paisesAct = () => (S.cfg.paises?.lista || []).filter(p => p.activo!==false);
+const gruposPermitidos = () => grupos().filter(g => g.activo!==false && tiposDeGrupo(g.id).length && (!Array.isArray(S.me?.grupos) || S.me.grupos.includes(g.id)));
+// Aprobadores previos que tendría una solicitud de ese grupo (vista previa en el formulario)
+function pasosPrevios(gid, pais){
+  const g = grupoDe(gid); if(!g) return [];
+  return (g.pasos || []).flatMap(p => p.tipo==="pais"
+    ? (g.pide_pais && pais ? [{nombre:`${p.nombre||"Gerente de país"} · ${pais}`, email:lower(paisesAct().find(x => x.nombre===pais)?.gerente_email || "")}] : [])
+    : [{nombre:p.nombre||"Aprobación", email:lower(p.email||"")}]);
+}
+const pasoActual = t => t.estado==="Aprobación previa" && t.pre_idx!=null ? (t.pre_pasos||[])[t.pre_idx] : null;
+const esPreviaDe = t => !!pasoActual(t) && (lower(t.pre_email)===S.me.email || rol()==="admin");
+const misPrevias = () => S.tickets.filter(t => pasoActual(t) && lower(t.pre_email)===S.me.email);
+const nAprob = () => misAprobaciones().length + misPrevias().length;
+const tipoLargo = t => [hayGrupos() && t.grupo ? grupoNom(t.grupo) : "", tipoTxt(t), t.pais||""].filter(Boolean).join(" · ");
+function listaPasos(t){
+  const L = t.pre_pasos || []; if(!L.length) return "";
+  return `<div class="pv">${L.map((p,i) => { const actual = t.estado==="Aprobación previa" && i===t.pre_idx;
+    const est = actual ? "Esperando" : p.estado==="Pendiente" ? (esCerrado(t) ? "No aplica" : "En espera") : p.estado;
+    const c = {Aprobado:"t-green", Rechazado:"t-brick", Esperando:"t-olive"}[est] || "t-gray";
+    return `<div class="pv-i"><span class="tag ${c}">${esc(est)}</span><div><b>${esc(p.nombre)}</b> · ${esc(nombreDe(p.email))}
+      ${p.resuelto_at ? `<span class="muted small"> · ${fFechaHora(p.resuelto_at)}</span>` : ""}${p.comentario ? `<div class="small muted" style="white-space:pre-wrap">${esc(p.comentario)}</div>` : ""}</div></div>`; }).join("")}</div>`;
+}
 function campoInput(c, val, pre){
   const id = `${pre}_${c.id}`, req = c.obligatorio ? "required" : "", v = val ?? "";
   let input;
@@ -475,14 +525,14 @@ function leerCampos(tipo, pre, base={}){
 }
 function detalleKV(t){
   const fila = (l, v) => `<dt>${esc(l)}</dt><dd style="white-space:pre-wrap">${esc(v)}</dd>`;
-  let h = camposDe(t.tipo).filter(c => (t.datos||{})[c.id]).map(c => fila(c.etiqueta, t.datos[c.id])).join("");
+  let h = (t.pais ? fila("País", t.pais) : "") + camposDe(t.tipo).filter(c => (t.datos||{})[c.id]).map(c => fila(c.etiqueta, t.datos[c.id])).join("");
   // Datos de solicitudes creadas antes del formulario configurable
   if(t.cliente) h += fila("Cliente", t.cliente);
   if(t.monto_impacto!=null) h += fila("Monto de impacto", fNum(t.monto_impacto)+" "+(t.moneda||""));
   if(t.descuento_pct!=null) h += fila("Descuento", fNum(t.descuento_pct)+" %");
   return h;
 }
-const tipoTxt = t => t.tipo==="Otros" && t.tipo_otro ? `Otros · ${t.tipo_otro}` : t.tipo;
+const tipoTxt = t => (t.tipo==="Otros" && t.tipo_otro ? `Otros · ${t.tipo_otro}` : t.tipo) + (t.subtipo ? ` · ${t.subtipo}` : "");
 
 /* =====================================================================
    Capa de datos · Supabase
@@ -551,6 +601,7 @@ const API_SB = {
   async solicitarAprob(id, nota){ return uno(chk(await sb.rpc("pricing_solicitar_aprobacion",{p_ticket:id, p_nota:nota||null}))); },
   async devolver(id, motivo){ return uno(chk(await sb.rpc("pricing_devolver_manager",{p_ticket:id, p_motivo:motivo}))); },
   async cambiarSolicitante(id, email, motivo){ return uno(chk(await sb.rpc("pricing_cambiar_solicitante",{p_ticket:id, p_email:email, p_motivo:motivo||null}))); },
+  async resolverPrevia(id, dec, com){ return uno(chk(await sb.rpc("pricing_resolver_previa",{p_ticket:id, p_decision:dec, p_comentario:com||null}))); },
   async resolverAprob(id, dec, com){ return uno(chk(await sb.rpc("pricing_resolver_aprobacion",{p_ticket:id, p_decision:dec, p_comentario:com||null}))); },
   async cerrar(id, res, horas, txt){ return uno(chk(await sb.rpc("pricing_cerrar",{p_ticket:id, p_resultado:res, p_horas:horas, p_resolucion:txt}))); },
   async reabrir(id, motivo){ return uno(chk(await sb.rpc("pricing_reabrir",{p_ticket:id, p_motivo:motivo}))); },
@@ -585,7 +636,7 @@ const API_SB = {
    Capa de datos · MODO DEMO (localStorage; imita las reglas de la base)
    ===================================================================== */
 const Demo = {
-  key:"pricing_desk_demo_v4", db:null,
+  key:"pricing_desk_demo_v5", db:null,
   seed(){
     let s = 7; const rnd = () => (s = (s*16807) % 2147483647) / 2147483647;
     const pick = a => a[Math.floor(rnd()*a.length)];
@@ -595,7 +646,11 @@ const Demo = {
       {id:"u3", email:"manager.pricing@legrand.com", nombre:"Manager Pricing", rol:"manager", activo:true},
       {id:"u4", email:"ceo@legrand.com", nombre:"Gerente General", rol:"aprobador", activo:true},
       {id:"u5", email:"ventas@legrand.com", nombre:"Ejecutivo de Ventas", rol:"solicitante", activo:true},
-      {id:"u6", email:"marketing@legrand.com", nombre:"Coordinadora Marketing", rol:"solicitante", activo:true}
+      {id:"u6", email:"marketing@legrand.com", nombre:"Coordinadora Marketing", rol:"solicitante", activo:true},
+      {id:"u7", email:"director.marketing@legrand.com", nombre:"Directora de Marketing", rol:"solicitante", activo:true, grupos:["mkt"]},
+      {id:"u8", email:"director.comercial@legrand.com", nombre:"Director Comercial", rol:"solicitante", activo:true, grupos:["com"]},
+      {id:"u9", email:"gerente.cr@legrand.com", nombre:"Gerente País Costa Rica", rol:"solicitante", activo:true, grupos:["com"]},
+      {id:"u10", email:"gerente.pa@legrand.com", nombre:"Gerente País Panamá", rol:"solicitante", activo:true, grupos:["com"]}
     ];
     const titulos = ["Descuento adicional proyecto hotel","Reposicionamiento tomacorrientes","Ajuste lista de precios canal","Introducción nueva serie interruptores",
       "Paquete kit UPS + PDU","Precios promocionales feria","Revisión precios distribuidor","Descuento por volumen integrador","Precio especial licitación",
@@ -606,19 +661,20 @@ const Demo = {
     cfg.asignacion = {default_email:"encargado.pricing@legrand.com", por_tipo:{}};
     cfg.revision = {default_email:"manager.pricing@legrand.com", por_tipo:{}};
     cfg.dominios = ["legrand.com","legrand-ext.com"];
-    cfg.formulario = {tipos: TIPOS.map(n => ({nombre:n, activo:true, campos: n===TIPOS[6] ? [
-      {id:"cliente", etiqueta:"Cliente", tipo:"texto", obligatorio:true},
-      {id:"descuento", etiqueta:"Descuento solicitado %", tipo:"numero", obligatorio:true},
-      {id:"motivo", etiqueta:"Motivo del descuento", tipo:"lista", opciones:["Competencia","Volumen","Proyecto especial","Otro"], obligatorio:false}] : []}))};
+    cfg.flujos.grupos[0].pasos[0].email = "director.marketing@legrand.com";
+    cfg.flujos.grupos[1].pasos[1].email = "director.comercial@legrand.com";
+    cfg.paises.lista.forEach(p => p.gerente_email = ["Costa Rica","Nicaragua"].includes(p.nombre) ? "gerente.cr@legrand.com" : "gerente.pa@legrand.com");
+    const GRP = {"Reposicionamiento":"mkt","Precios de Introducción":"mkt","Descuentos de política":"com","Descuentos adicionales":"com"};
+    const TN = Object.keys(GRP), PAI = ["Costa Rica","Panamá","Nicaragua","Guatemala","El Salvador"];
     const T = [], B = [], H = [], h = hoy();
     let id = 0;
     // Histórico cerrado de los últimos ~6 meses
     for(let i=0;i<46;i++){
       id++; const creado = sumarDias(h, -Math.floor(10 + rnd()*170)); const dur = Math.max(1, Math.round(1 + rnd()*12));
       const cierre = sumarDias(creado, dur); const sol = pick(["u5","u6"]); const su = u.find(x=>x.id===sol);
-      const tipo = pick(TIPOS); const horas = Math.round((0.5 + rnd()*7)*4)/4; const res = rnd()<.86 ? "Completado" : pick(["Rechazado","Cancelado"]);
-      const ap = tipo===TIPOS[6] || rnd()<.15;
-      T.push({id, tipo, tipo_otro:tipo==="Otros"?"Consulta especial":null, titulo:pick(titulos), descripcion:"", cliente:pick(clientes), linea_producto:"",
+      const tipo = pick(TN); const horas = Math.round((0.5 + rnd()*7)*4)/4; const res = rnd()<.86 ? "Completado" : pick(["Rechazado","Cancelado"]);
+      const ap = tipo==="Descuentos adicionales" || rnd()<.15;
+      T.push({id, tipo, tipo_otro:null, titulo:pick(titulos), descripcion:"", cliente:pick(clientes), linea_producto:"",
         prioridad:pick(["Baja","Media","Media","Alta","Urgente"]), estado:res, orden:null, solicitante_id:sol, solicitante_email:su.email,
         asignado_email:"encargado.pricing@legrand.com", fecha_eta:sumarDias(creado, dur + Math.round(rnd()*3) - 1), fecha_vencimiento:sumarDias(creado, Math.round(4+rnd()*8)),
         monto_impacto:rnd()<.6 ? Math.round(rnd()*40000) : null, moneda:"USD", descuento_pct:ap ? Math.round(rnd()*12) : null,
@@ -631,13 +687,15 @@ const Demo = {
     }
     // Abiertos actuales
     const abiertos = [
-      ["Descuento adicional 8% proyecto hotel", TIPOS[6], "Alta", "Pendiente aprobación", 2, 1, "u5", true],
-      ["Ajuste lista de precios Q1", TIPOS[4], "Urgente", "En análisis", -1, 6, "u5", false],
-      ["Reposicionamiento línea de tomacorrientes", TIPOS[0], "Media", "En análisis", 6, 9, "u6", false],
-      ["Paquete de venta kit UPS + PDU", TIPOS[1], "Media", "En espera de información", 8, 4, "u5", false],
-      ["Precios promocionales feria constructores", TIPOS[2], "Baja", "En cola", 12, 1, "u6", false],
-      ["Precio de introducción serie Mosaic", TIPOS[3], "Alta", "Revisión manager", 3, 0, "u5", false],
-      ["Revisión de precios distribuidor norte", TIPOS[5], "Media", "Revisión manager", 9, 0, "u6", false]
+      ["Descuento adicional 8% proyecto hotel", "Descuentos adicionales", "Alta", "Pendiente aprobación", 2, 1, "u5", true],
+      ["Descuento de política canal ferretero", "Descuentos de política", "Urgente", "En análisis", -1, 6, "u5", false],
+      ["Reposicionamiento línea de tomacorrientes", "Reposicionamiento", "Media", "En análisis", 6, 9, "u6", false],
+      ["Paquete de venta kit UPS + PDU", "Descuentos adicionales", "Media", "En espera de información", 8, 4, "u5", false],
+      ["Precios de introducción feria constructores", "Precios de Introducción", "Baja", "En cola", 12, 1, "u6", false],
+      ["Precio de introducción serie Mosaic", "Precios de Introducción", "Alta", "Revisión manager", 3, 0, "u6", false],
+      ["Descuento de política distribuidor norte", "Descuentos de política", "Media", "Revisión manager", 9, 0, "u5", false],
+      ["Reposicionamiento iluminación comercial", "Reposicionamiento", "Media", "Aprobación previa", 9, 0, "u6", false],
+      ["Precio de competencia proyecto hospital", "Descuentos adicionales", "Alta", "Aprobación previa", 9, 0, "u5", false]
     ];
     abiertos.forEach(([titulo,tipo,prio,estado,venc,dias,sol,ap],i) => {
       id++; const su = u.find(x=>x.id===sol); const creado = sumarDias(h,-dias);
@@ -649,8 +707,19 @@ const Demo = {
         horas_ejecucion:null, resolucion:null, cerrado_por:null, created_at:creado+"T15:30:00Z", updated_at:creado+"T15:30:00Z", cerrado_at:null,
         manager_email:"manager.pricing@legrand.com", manager_estado:estado==="Revisión manager"?"Pendiente":"Aprobado",
         manager_comentario:null, manager_resuelto_at:estado==="Revisión manager"?null:creado+"T18:00:00Z", manager_resuelto_por:estado==="Revisión manager"?null:"manager.pricing@legrand.com"});
-      const tt = T[T.length-1]; if(estado==="Revisión manager"){ tt.orden = null; tt.asignado_email = null; }
+      const tt = T[T.length-1]; if(["Revisión manager","Aprobación previa"].includes(estado)){ tt.orden = null; tt.asignado_email = null; }
     });
+    // Grupo, opción, país y aprobaciones previas de los ejemplos
+    T.forEach((t, k) => { t.grupo = GRP[t.tipo];
+      t.subtipo = t.tipo==="Descuentos adicionales" ? SUBTIPOS_DA[k % SUBTIPOS_DA.length] : null;
+      t.pais = t.grupo==="com" ? (t.estado==="Aprobación previa" ? "Panamá" : PAI[k % PAI.length]) : null;
+      const ger = cfg.paises.lista.find(p => p.nombre===t.pais)?.gerente_email;
+      const L = t.grupo==="mkt" ? [{nombre:"Director de Marketing", email:"director.marketing@legrand.com"}]
+        : [{nombre:`Gerente de país · ${t.pais}`, email:ger}, {nombre:"Director Comercial", email:"director.comercial@legrand.com"}];
+      const pend = t.estado==="Aprobación previa", base = t.created_at.slice(0,10);
+      t.pre_pasos = L.map(p => pend ? {...p, estado:"Pendiente"} : {...p, estado:"Aprobado", resuelto_at:base+"T16:00:00Z", resuelto_por:p.email});
+      t.pre_idx = pend ? 0 : null; t.pre_email = pend ? L[0].email : null;
+      if(pend) Object.assign(t, {manager_email:null, manager_estado:"No aplica", manager_resuelto_at:null, manager_resuelto_por:null, fecha_eta:null}); });
     T.forEach(t => { t.codigo = "PRC-"+String(t.id).padStart(5,"0");
       B.push({id:B.length+1, ticket_id:t.id, usuario_email:t.solicitante_email, accion:"Creación", campo:null, valor_anterior:null, valor_nuevo:t.tipo, comentario:null, created_at:t.created_at}); });
     return {usuarios:u, cfg, tickets:T, bitacora:B, horas:H, adjuntos:[], notifs:[], seq:{t:id, b:B.length, h:H.length, a:0, n:0}};
@@ -668,13 +737,13 @@ const Demo = {
     const pl = this.db.cfg.plantillas[evento]; if(!pl || !pl.asunto) return;
     const ap = this.db.cfg.aprobacion, app = this.db.cfg.app.app_url || (location.origin+location.pathname);
     const nom = e => { const x = this.db.usuarios.find(y => y.email===lower(e)); return x ? x.nombre : (e||"—"); };
-    const v = t ? {codigo:t.codigo, titulo:t.titulo, tipo:t.tipo, cliente:t.cliente||"—", prioridad:t.prioridad, estado:t.estado, descripcion:t.descripcion||"",
+    const v = t ? {codigo:t.codigo, titulo:t.titulo, tipo:tipoTxt(t), grupo:grupoNom(t.grupo), subtipo:t.subtipo||"", pais:t.pais||"—", paso:pasoActual(t)?.nombre||"", cliente:t.cliente||"—", prioridad:t.prioridad, estado:t.estado, descripcion:t.descripcion||"",
       solicitante:nom(t.solicitante_email), encargado:t.asignado_email?nom(t.asignado_email):"el equipo de Pricing", vencimiento:fFecha(t.fecha_vencimiento), eta:fFecha(t.fecha_eta),
       monto:t.monto_impacto!=null?fNum(t.monto_impacto)+" "+t.moneda:"—", descuento:t.descuento_pct!=null?t.descuento_pct+" %":"—", horas:t.horas_ejecucion??"—",
       resolucion:t.resolucion||"", resultado:t.estado, link:app+"?ticket="+t.codigo} : {link:app};
-    Object.assign(v, {aprobacion:ap.titulo||"Aprobación", aprobador:ap.nombre||"", manager:t&&t.manager_email?nom(t.manager_email):"el manager de Pricing",
+    Object.assign(v, {aprobacion:ap.titulo||"Aprobación", aprobador:evento==="previa" && t ? nom(t.pre_email) : ap.nombre||"", manager:t&&t.manager_email?nom(t.manager_email):"el manager de Pricing",
       nota:"—", comentario:"—", decision:"", siguiente:"", autor:"",
-      detalle: t ? camposDe(t.tipo).filter(c => (t.datos||{})[c.id]).map(c => `${c.etiqueta}: ${t.datos[c.id]}`).join("\n") : ""}, extra);
+      detalle: t ? [...(t.pais?[`País: ${t.pais}`]:[]), ...camposDe(t.tipo).filter(c => (t.datos||{})[c.id]).map(c => `${c.etiqueta}: ${t.datos[c.id]}`)].join("\n") : ""}, extra);
     this.db.notifs.unshift({id:++this.db.seq.n, ticket_id:t?.id||null, codigo:t?.codigo||null, evento, para_email:lower(para),
       asunto:renderTpl(pl.asunto,v), cuerpo_texto:renderTpl(pl.cuerpo,v), leida:false, correo:this.db.cfg.flow_url?"Enviado (demo)":"Sin flujo", created_at:this.ahora()});
   },
@@ -755,7 +824,8 @@ const API_DEMO = {
   async config(){ return clon(Demo.db.cfg); },
   async guardarConfig(clave, valor){ Demo.db.cfg[clave] = clon(valor); Demo.save(); },
   async tickets(){ const st = ["encargado","manager","admin"].includes(S.me.rol);
-    return clon(Demo.db.tickets.filter(t => st || S.me.rol==="aprobador" || t.solicitante_id===S.me.id || lower(t.asignado_email)===S.me.email || lower(t.aprob_email)===S.me.email)).sort((a,b)=>b.id-a.id); },
+    return clon(Demo.db.tickets.filter(t => st || S.me.rol==="aprobador" || t.solicitante_id===S.me.id || lower(t.asignado_email)===S.me.email || lower(t.aprob_email)===S.me.email
+      || lower(t.pre_email)===S.me.email || (t.pre_pasos||[]).some(p => lower(p.email)===S.me.email))).sort((a,b)=>b.id-a.id); },
   async miCola(){ const c = Demo.db.tickets.filter(t => !t.cerrado_at && esEstadoCola(t.estado)).sort((a,b)=>(a.orden??1e9)-(b.orden??1e9)||a.id-b.id);
     return c.map((t,i) => ({ticket_id:t.id, posicion:i+1, total:c.length, adelante:i, sid:t.solicitante_id})).filter(x => x.sid===S.me.id); },
   async horas(){ return staff() ? clon(Demo.db.horas) : []; },
@@ -766,19 +836,39 @@ const API_DEMO = {
     const id = ++Demo.db.seq.t, now = Demo.ahora(), cfg = Demo.db.cfg;
     for(const c of camposDe(t.tipo)) if(c.obligatorio && !String((t.datos||{})[c.id]||"").trim()) throw new Error(`Completa el campo "${c.etiqueta}"`);
     const regla = k => lower(((cfg[k]||{}).por_tipo||{})[t.tipo] || (cfg[k]||{}).default_email) || null;
-    const row = {tipo_otro:null, descripcion:"", cliente:"", linea_producto:"", fecha_vencimiento:null, monto_impacto:null, moneda:"USD",
+    // grupo, opción, país y aprobaciones previas (igual que la base de datos)
+    const tc = tipoCfg(t.tipo), pre = []; let grupo = null;
+    if(tc && tc.activo===false) throw new Error(`El tipo de solicitud "${t.tipo}" no está disponible`);
+    if(tc?.grupo){
+      const g = grupoDe(tc.grupo); if(!g || g.activo===false) throw new Error(`El grupo de solicitudes de "${t.tipo}" no está disponible`);
+      if(Array.isArray(S.me.grupos) && !S.me.grupos.includes(g.id)) throw new Error(`No tienes permiso para crear solicitudes de ${g.nombre}`);
+      grupo = g.id;
+      if(subtiposAct(t.tipo).length){ if(!subtiposAct(t.tipo).includes(t.subtipo)) throw new Error(`Elige la subcategoría de "${t.tipo}"`); } else t.subtipo = null;
+      if(g.pide_pais){ if(!paisesAct().some(p => p.nombre===t.pais)) throw new Error("Elige el país de la solicitud"); } else t.pais = null;
+      for(const p of pasosPrevios(g.id, t.pais)){
+        if(!p.email) throw new Error(`Falta configurar el correo del aprobador "${p.nombre}". Avísale al manager de Pricing o al administrador.`);
+        const auto = p.email===S.me.email;
+        pre.push(auto ? {...p, estado:"Aprobado", comentario:"Aprobado automáticamente: es quien hace la solicitud", resuelto_at:now, resuelto_por:p.email} : {...p, estado:"Pendiente"});
+      }
+    }
+    const row = {tipo_otro:null, subtipo:null, pais:null, descripcion:"", cliente:"", linea_producto:"", fecha_vencimiento:null, monto_impacto:null, moneda:"USD",
       descuento_pct:null, prioridad:"Media", datos:{}, ...t, id, codigo:"PRC-"+String(id).padStart(5,"0"), fecha_eta:null, asignado_email:null,
       solicitante_id:S.user.id, solicitante_email:S.me.email,
       requiere_aprobacion:false, aprob_email:null, aprob_estado:"No aplica", aprob_comentario:null, aprob_enviado_at:null, aprob_resuelto_at:null, aprob_resuelto_por:null,
       manager_email:regla("revision"), manager_comentario:null, manager_resuelto_at:null, manager_resuelto_por:null,
-      horas_ejecucion:null, resolucion:null, cerrado_por:null, created_at:now, updated_at:now, cerrado_at:null};
-    if(row.manager_email){ Object.assign(row, {estado:"Revisión manager", manager_estado:"Pendiente", orden:null}); }
+      horas_ejecucion:null, resolucion:null, cerrado_por:null, created_at:now, updated_at:now, cerrado_at:null,
+      grupo, pre_pasos:pre, pre_idx:null, pre_email:null};
+    const pi = pre.findIndex(p => p.estado==="Pendiente");
+    if(pi>=0) Object.assign(row, {estado:"Aprobación previa", pre_idx:pi, pre_email:pre[pi].email, manager_email:null, manager_estado:"No aplica", orden:null});
+    else if(row.manager_email){ Object.assign(row, {estado:"Revisión manager", manager_estado:"Pendiente", orden:null}); }
     else Object.assign(row, {estado:"En cola", manager_estado:"No aplica", asignado_email:regla("asignacion"), orden:Demo.sigOrden()});
     Demo.db.tickets.push(row); Demo.log(id, "Creación", null, null, row.tipo);
     if(row.manager_email) Demo.log(id, "Cambio", "manager_email", null, row.manager_email);
     if(row.asignado_email) Demo.log(id, "Cambio", "asignado_email", null, row.asignado_email);
+    pre.filter(p => p.estado==="Aprobado").forEach(p => Demo.log(id, "Aprobación previa", null, p.nombre, "Aprobado", p.comentario));
     Demo.notificar(row, "recibido", row.solicitante_email);
-    if(row.manager_email) Demo.notificar(row, "revision", row.manager_email); else Demo.notificar(row, "nuevo", row.asignado_email);
+    if(row.estado==="Aprobación previa") Demo.notificar(row, "previa", row.pre_email);
+    else if(row.manager_email) Demo.notificar(row, "revision", row.manager_email); else Demo.notificar(row, "nuevo", row.asignado_email);
     Demo.save(); return clon(row);
   },
   async notas(id){ return clon((Demo.db.notas||[]).filter(n => n.ticket_id===id).sort((a,b) => a.created_at.localeCompare(b.created_at))); },
@@ -804,10 +894,12 @@ const API_DEMO = {
   async cancelar(id, motivo){
     const t = Demo.t(id), antes = clon(t), mot = (motivo||"").trim() || null;
     if(t.cerrado_at) throw new Error("La solicitud ya está cerrada");
+    if(t.pre_idx!=null){ t.pre_pasos[t.pre_idx].estado = "No aplica"; t.pre_idx = null; }
     Demo.cambio(t, {estado:"Cancelado", manager_estado:t.manager_estado==="Pendiente"?"No aplica":t.manager_estado, aprob_estado:t.aprob_estado==="Pendiente"?"No aplica":t.aprob_estado});
     Object.assign(t, {cerrado_at:Demo.ahora(), cerrado_por:S.me.email, resolucion:"Cancelada por el solicitante" + (mot ? ": "+mot : ".")});
     Demo.log(id, "Cancelación", null, null, "Cancelado", mot);
     const ex = {comentario:mot||"—"};
+    if(antes.estado==="Aprobación previa") Demo.notificar(t, "cancelado", antes.pre_email, ex);
     if(antes.manager_estado==="Pendiente") Demo.notificar(t, "cancelado", antes.manager_email, ex);
     if(antes.aprob_estado==="Pendiente") Demo.notificar(t, "cancelado", antes.aprob_email, ex);
     if(esEstadoCola(antes.estado)) Demo.notificar(t, "cancelado", antes.asignado_email, ex);
@@ -833,9 +925,10 @@ const API_DEMO = {
   },
   async actualizar(id, c){
     const t = Demo.t(id), antes = t.estado, asig = t.asignado_email, eta = t.fecha_eta; Demo.cambio(t, c);
+    if("tipo" in c) t.grupo = tipoCfg(c.tipo)?.grupo || t.grupo;
     if(t.fecha_eta && t.fecha_eta!==eta && !t.cerrado_at) Demo.notificar(t, "eta", t.solicitante_email);
     if(t.estado==="En espera de información" && antes!==t.estado) Demo.notificar(t, "info", t.solicitante_email);
-    else if(antes!==t.estado && !t.cerrado_at && !["Revisión manager","Pendiente aprobación"].includes(antes)) Demo.notificar(t, "estado", t.solicitante_email, {estado_anterior:antes});
+    else if(antes!==t.estado && !t.cerrado_at && !["Aprobación previa","Revisión manager","Pendiente aprobación"].includes(antes)) Demo.notificar(t, "estado", t.solicitante_email, {estado_anterior:antes});
     if(t.asignado_email!==asig) Demo.notificar(t, "nuevo", t.asignado_email);
     Demo.save(); return clon(t);
   },
@@ -870,6 +963,25 @@ const API_DEMO = {
     Demo.cambio(t, {requiere_aprobacion:true, aprob_email:lower(ap.email), aprob_estado:"Pendiente", estado:"Pendiente aprobación"});
     Object.assign(t, {aprob_enviado_at:Demo.ahora(), aprob_comentario:null, aprob_resuelto_at:null, aprob_resuelto_por:null});
     Demo.log(id, "Solicitud de aprobación", null, null, ap.email, nota); Demo.notificar(t, "aprobacion", ap.email, {nota:nota||"—"});
+    Demo.save(); return clon(t);
+  },
+  async resolverPrevia(id, dec, com){
+    const t = Demo.t(id), cfg = Demo.db.cfg; com = (com||"").trim() || null;
+    if(t.estado!=="Aprobación previa" || t.pre_idx==null) throw new Error("Esta solicitud no tiene una aprobación previa pendiente");
+    if(lower(t.pre_email)!==S.me.email && S.me.rol!=="admin") throw new Error(`Este paso le corresponde a ${nombreDe(t.pre_email)}`);
+    if(dec==="Rechazado" && !com) throw new Error("Indica el motivo del rechazo");
+    const i = t.pre_idx, paso = t.pre_pasos[i].nombre, now = Demo.ahora();
+    Object.assign(t.pre_pasos[i], {estado:dec, resuelto_at:now, resuelto_por:S.me.email}, com ? {comentario:com} : {});
+    let sig;
+    if(dec==="Rechazado"){ Demo.cambio(t, {estado:"Rechazado"}); Object.assign(t, {pre_idx:null, resolucion:com, cerrado_at:now, cerrado_por:S.me.email}); sig = "La solicitud queda cerrada."; }
+    else { const j = t.pre_pasos.findIndex(p => p.estado==="Pendiente");
+      if(j>=0){ Object.assign(t, {pre_idx:j, pre_email:t.pre_pasos[j].email}); sig = `Ahora pasa a ${t.pre_pasos[j].nombre} (${nombreDe(t.pre_email)}).`; }
+      else { const regla = k => lower(((cfg[k]||{}).por_tipo||{})[t.tipo] || (cfg[k]||{}).default_email) || null, m = regla("revision"); t.pre_idx = null;
+        if(m){ Demo.cambio(t, {estado:"Revisión manager", manager_email:m, manager_estado:"Pendiente"}); Demo.notificar(t, "revision", m); sig = "Ahora pasa a la revisión del manager de Pricing."; }
+        else { const e = regla("asignacion"); Demo.cambio(t, {estado:"En cola", manager_estado:"No aplica", asignado_email:e}); t.orden = Demo.sigOrden(); Demo.notificar(t, "nuevo", e); sig = "Pasa a la cola de atención de Pricing."; } } }
+    Demo.log(id, "Aprobación previa", null, paso, dec, com);
+    Demo.notificar(t, "previa_decision", t.solicitante_email, {decision:dec==="Aprobado"?"aprobó":"rechazó", comentario:com||"—", siguiente:sig, paso, aprobador:S.me.nombre||S.me.email});
+    if(t.estado==="Aprobación previa") Demo.notificar(t, "previa", t.pre_email);
     Demo.save(); return clon(t);
   },
   async resolverAprob(id, dec, com){
@@ -940,7 +1052,7 @@ async function iniciar(){
     if(await API.pinPendiente()) return pintarCambioPin(true);
     await recargar();
     S.tab = tabsRol()[0][0];
-    if(misAprobaciones().length && tabsRol().some(x=>x[0]==="aprobaciones")) S.tab = "aprobaciones";
+    if(nAprob() && tabsRol().some(x=>x[0]==="aprobaciones")) S.tab = "aprobaciones";
     if(misRevisiones().length && tabsRol().some(x=>x[0]==="revision")) S.tab = "revision";
     pintarApp();
     if(S.abrir){
@@ -1151,10 +1263,10 @@ function pintarSinAcceso(){
    ===================================================================== */
 function tabsRol(){
   const T = {inicio:["inicio", rol()==="manager" ? "Cola" : "Inicio"], tickets:["tickets","Tickets"], analitica:["analitica","Analítica"],
-    horas:["horas","Horas"], aprob:["aprobaciones","Aprobaciones", misAprobaciones().length], mis:["mis","Mis solicitudes"],
+    horas:["horas","Horas"], aprob:["aprobaciones","Aprobaciones", nAprob()], mis:["mis","Mis solicitudes"],
     rev:["revision","Revisión", misRevisiones().length],
     usuarios:["usuarios","Usuarios"], config:["config","Configuración"]};
-  const conAprob = l => misAprobaciones().length && !l.includes(T.aprob) ? [...l, T.aprob] : l;
+  const conAprob = l => nAprob() && !l.includes(T.aprob) ? [l[0], T.aprob, ...l.slice(1)] : l;
   switch(rol()){
     case "solicitante": return conAprob([T.mis]);
     case "aprobador":   return [T.aprob, T.tickets, T.mis];
@@ -1220,9 +1332,12 @@ function panelNotif(){
    ===================================================================== */
 function pasos(t){
   const ap = t.requiere_aprobacion, apL = S.cfg.aprobacion.cargo || "Aprobación";
-  const L = ["Recibida", ...(t.manager_estado && t.manager_estado!=="No aplica" ? ["Manager"] : []), ...(ap?[apL]:[]), "En cola", "En análisis", "Cerrada"];
+  const pre = (t.pre_pasos||[]).map(p => String(p.nombre||"").split(" · ")[0]);
+  const conMgr = (t.manager_estado && t.manager_estado!=="No aplica") || t.estado==="Aprobación previa";
+  const L = ["Recibida", ...pre, ...(conMgr ? ["Manager"] : []), ...(ap?[apL]:[]), "En cola", "En análisis", "Cerrada"];
   let i, warn = false;
   if(esCerrado(t)) i = L.length-1;
+  else if(t.estado==="Aprobación previa"){ i = 1 + (t.pre_idx||0); warn = true; }
   else if(t.estado==="Revisión manager"){ i = L.indexOf("Manager"); warn = true; }
   else if(t.estado==="Pendiente aprobación"){ i = L.indexOf(apL); warn = true; }
   else if(t.estado==="En espera de información"){ i = L.indexOf("En análisis"); warn = true; }
@@ -1247,13 +1362,15 @@ function vMis(){
   const card = t => {
     const c = S.cola.find(x => x.ticket_id===t.id);
     let pos;
-    if(t.estado==="Revisión manager") pos = `<div class="posbox wait"><div class="big">En revisión</div><div class="of">Con ${esc(nombreDe(t.manager_email))}</div></div>`;
+    if(t.estado==="Aprobación previa") pos = `<div class="posbox wait"><div class="big">En aprobación</div><div class="of">Con ${esc(nombreDe(t.pre_email))}</div></div>`;
+    else if(t.estado==="Revisión manager") pos = `<div class="posbox wait"><div class="big">En revisión</div><div class="of">Con ${esc(nombreDe(t.manager_email))}</div></div>`;
     else if(t.estado==="Pendiente aprobación") pos = `<div class="posbox wait"><div class="big">En aprobación</div><div class="of">Esperando a ${esc(S.cfg.aprobacion.nombre || S.cfg.aprobacion.cargo || "el aprobador")}</div></div>`;
     else if(t.estado==="En espera de información") pos = `<div class="posbox wait"><div class="big">Tu respuesta</div><div class="of">Pricing necesita información</div></div>`;
     else if(c) pos = `<div class="posbox"><div class="big">#${c.posicion}</div><div class="of">en la cola de ${c.total}</div></div>`;
     else pos = `<div class="posbox"><div class="big">—</div><div class="of">Calculando posición</div></div>`;
     let msg = "";
     if(t.estado==="En espera de información") msg = `<div class="banner" style="margin:0 0 8px"><b>Pricing necesita:</b> ${esc(t.info_pedida || "información adicional")}<div class="small" style="margin-top:4px">Abre la solicitud, responde y presiona <b>Reenviar a Pricing</b>: vuelve directo a la cola, sin pasar de nuevo por aprobación.</div></div>`;
+    else if(t.estado==="Aprobación previa") msg = `<div class="small" style="margin-bottom:6px">Tu solicitud espera la aprobación de <b>${esc(pasoActual(t)?.nombre||"")}</b>. Cuando se completen las aprobaciones previas pasa a la revisión del manager de Pricing.</div>`;
     else if(t.estado==="Revisión manager") msg = `<div class="small" style="margin-bottom:6px">El manager revisa tu solicitud. Cuando la apruebe pasa a la cola de Pricing${S.cfg.aprobacion.email?` o, si lo requiere, a ${esc(aprobTitulo())}`:""}.</div>`;
     else if(t.estado==="Pendiente aprobación") msg = `<div class="small" style="margin-bottom:6px">Tu solicitud está en <b>${esc(aprobTitulo())}</b>. Al aprobarse pasa a la cola de Pricing.</div>`;
     else if(c) msg = `<div class="b" style="margin-bottom:2px">${c.adelante===0 ? (t.estado==="En análisis" ? "¡Tu solicitud se está atendiendo!" : "¡Tu solicitud es la siguiente!") : `Hay ${c.adelante} solicitud${c.adelante>1?"es":""} antes de la tuya`}</div>${pista(c)}`;
@@ -1297,6 +1414,7 @@ function vInicio(){
     ["Atrasadas (según ETA)", base.filter(t => alertaDe(t)==="Atrasada").length, "k-brick", {vista:"abiertos", alerta:"Atrasada"}],
     ["Por vencer (ETA)", base.filter(t => alertaDe(t)==="Por vencer").length, "k-olive", {vista:"abiertos", alerta:"Por vencer"}],
     ["Sin fecha estimada", base.filter(t => alertaDe(t)==="Sin estimado").length, "k-slate", {vista:"abiertos", alerta:"Sin estimado"}],
+    ...(hayGrupos() ? [["En aprobación previa", T.filter(t => t.estado==="Aprobación previa").length, "k-slate", {vista:"Aprobación previa", asignado:""}]] : []),
     ["En revisión del manager", T.filter(t => t.estado==="Revisión manager").length, "k-slate", {vista:"Revisión manager", asignado:""}],
     [`En ${aprobTitulo()}`, T.filter(t => t.estado==="Pendiente aprobación").length, "k-slate", {vista:"Pendiente aprobación", asignado:""}],
     ["Esperando información", base.filter(t => t.estado==="En espera de información").length, "k-slate", {vista:"En espera de información"}],
@@ -1356,7 +1474,7 @@ const A = v => Array.isArray(v) ? v : (v ? [v] : []);
 function normF(){
   const f = S.f;
   if(!["abiertos","cerrados","todos"].includes(f.vista)){ if(f.vista) f.estados = [f.vista]; f.vista = "todos"; }
-  f.estados = A(f.estados); f.tipo = A(f.tipo); f.asignado = A(f.asignado); f.solicitante = A(f.solicitante); f.alerta = A(f.alerta);
+  f.estados = A(f.estados); f.tipo = A(f.tipo); f.grupo = A(f.grupo); f.pais = A(f.pais); f.asignado = A(f.asignado); f.solicitante = A(f.solicitante); f.alerta = A(f.alerta);
   f.prioridad = A(f.prioridad).flatMap(x => x==="altas" ? ["Alta","Urgente"] : [x]);
   f.q ??= ""; f.desde ??= ""; f.hasta ??= "";
   return f;
@@ -1370,6 +1488,8 @@ function filtrar(){
     if(f.estados.length && !f.estados.includes(t.estado)) return false;
     if(q && !lower([t.codigo,t.titulo,t.cliente,t.descripcion,t.linea_producto,t.solicitante_email,nombreDe(t.solicitante_email)].join(" ")).includes(q)) return false;
     if(f.tipo.length && !f.tipo.includes(t.tipo)) return false;
+    if(f.grupo.length && !f.grupo.includes(t.grupo||"")) return false;
+    if(f.pais.length && !f.pais.includes(t.pais||"")) return false;
     if(f.prioridad.length && !f.prioridad.includes(t.prioridad)) return false;
     if(f.asignado.length && !f.asignado.some(a => a==="yo" ? lower(t.asignado_email)===S.me.email : a==="sin" ? !t.asignado_email : lower(t.asignado_email)===a)) return false;
     if(f.solicitante.length && !f.solicitante.includes(lower(t.solicitante_email))) return false;
@@ -1394,7 +1514,7 @@ function tablaTickets(lista, cerrada=false){
     ${cerrada ? `<th>Cerrado</th><th class="r">Días</th><th></th>` : `<th>Fecha estimada</th><th class="r">Atraso</th><th></th>`}
     </tr></thead><tbody>${lista.map(t => `<tr class="click" data-open="${t.id}">
       <td class="code">${esc(t.codigo)} ${tagPrueba(t)}</td>
-      <td><div class="b">${esc(t.titulo)}</div><div class="sub">${esc(tipoTxt(t))}</div></td>
+      <td><div class="b">${esc(t.titulo)}</div><div class="sub">${esc(tipoTxt(t))}${t.pais?` · ${esc(t.pais)}`:""}</div></td>
       <td class="small">${esc(nombreDe(t.solicitante_email))}</td><td>${tagPrio(t.prioridad)}</td><td>${tagEstado(t.estado)} ${tagAprob(t)}</td>
       <td class="small">${esc(t.asignado_email ? nombreDe(t.asignado_email) : "Sin asignar")}</td>
       ${cerrada ? `<td class="small num">${fFecha(t.cerrado_at)}</td><td class="r num">${t.cerrado_at?diasEntre(t.created_at,t.cerrado_at):"—"}</td><td></td>`
@@ -1414,7 +1534,9 @@ function vTickets(){
     <div class="filters">
       <input type="search" id="fq" placeholder="Buscar código, título, cliente…" value="${esc(f.q)}">
       ${msel("estados","Estado", ESTADOS.map(x => [x,x]), f.estados)}
+      ${hayGrupos() ? msel("grupo","Grupo", grupos().filter(g => g.activo!==false || S.tickets.some(t => t.grupo===g.id)).map(g => [g.id, g.nombre]), f.grupo) : ""}
       ${msel("tipo","Tipo", TIPOS.map(x => [x,x]), f.tipo)}
+      ${hayGrupos() ? msel("pais","País", [...new Set([...paisesAct().map(p => p.nombre), ...S.tickets.map(t => t.pais).filter(Boolean)])].map(x => [x,x]), f.pais) : ""}
       ${msel("prioridad","Prioridad", PRIORIDADES.map(x => [x,x]), f.prioridad)}
       ${msel("asignado","Encargado", [["yo","Asignados a mí"],["sin","Sin asignar"], ...staffUs.map(u => [lower(u.email), u.nombre||u.email])], f.asignado)}
       ${msel("solicitante","Solicitante", sols.map(e => [e, nombreDe(e)]), f.solicitante)}
@@ -1444,7 +1566,7 @@ function vTickets(){
   });
   if(!window.__ms){ window.__ms = true; document.addEventListener("click", () => $$(".ms-p").forEach(p => p.classList.add("hidden"))); }
   $$("#seg button").forEach(b => b.onclick = () => { S.f.vista = b.dataset.v; vTickets(); });
-  $("#limpiar").onclick = () => { S.f = {vista:vistaBase, q:"", estados:[], tipo:[], prioridad:[], asignado:[], solicitante:[], desde:"", hasta:"", alerta:[]}; vTickets(); };
+  $("#limpiar").onclick = () => { S.f = {vista:vistaBase, q:"", estados:[], tipo:[], grupo:[], pais:[], prioridad:[], asignado:[], solicitante:[], desde:"", hasta:"", alerta:[]}; vTickets(); };
   $("#recargar").onclick = refrescar;
   $("#csv").onclick = async ev => { try{ await conBoton(ev.currentTarget, () => exportarExcel(filtrar().map(filaReporte), `tickets_pricing_${hoy()}.xlsx`, "Tickets")); }catch(e){ fallo(e); } };
   pintar();
@@ -1455,12 +1577,14 @@ function filaReporte(t){
     if(!cerr) sla = t.fecha_eta < h ? "Atrasado" : t.fecha_eta <= sumarDias(h, +S.cfg.app.dias_alerta||3) ? "Por vencer" : "En plazo";
     else sla = dia(t.cerrado_at) > t.fecha_eta ? "Cerrado fuera de plazo" : "Cerrado en plazo";
   }
-  return {origen:"Pricing especial", numero:t.codigo, tipo_solicitud:t.tipo, tipo_detalle:t.tipo_otro||"", titulo:t.titulo,
+  return {origen:"Pricing especial", numero:t.codigo, grupo_solicitud:grupoNom(t.grupo), tipo_solicitud:t.tipo, subtipo_solicitud:t.subtipo||"", pais:t.pais||"",
+    tipo_detalle:t.tipo_otro||"", titulo:t.titulo,
     prioridad:t.prioridad, estado:t.estado, estado_general:cerr?"Cerrado":"Abierto",
     solicitante_email:t.solicitante_email||"", asignado_email:t.asignado_email||"", cerrado_por:t.cerrado_por||"",
     fecha_solicitud:dia(t.created_at), fecha_eta:t.fecha_eta||"", fecha_vencimiento:t.fecha_vencimiento||"", fecha_cierre:cerr?dia(t.cerrado_at):"",
     dias_abierto:diasEntre(t.created_at, cerr?t.cerrado_at:h), estado_sla:sla,
     manager_email:t.manager_email||"", manager_estado:t.manager_estado||"",
+    aprobaciones_previas:(t.pre_pasos||[]).map(p => `${p.nombre}: ${p.estado}${p.resuelto_por?` (${nombreDe(p.resuelto_por)})`:""}`).join(" | "),
     requiere_aprobacion:t.requiere_aprobacion?"Sí":"No", aprob_estado:t.aprob_estado, aprob_email:t.aprob_email||"",
     dias_atraso: diasAtraso(t),
     campos_formulario: camposDe(t.tipo).filter(c => (t.datos||{})[c.id]).map(c => `${c.etiqueta}: ${t.datos[c.id]}`).join(" | ")};
@@ -1573,6 +1697,10 @@ function vAnalitica(){
         ${barras(tabla.filter(r => r.dias!=null).sort((a,b)=>b.dias-a.dias).map(r => [r.tp, r.dias, `· ${r.cer} cerrado${r.cer===1?"":"s"}`]), v=>fNum(v,1)+" días", COL.slate)}</div>
       <div class="card"><h2>Antigüedad de los tickets abiertos</h2>${columnas({labels:aging.map(a=>a[0]), series:[{name:"Tickets", color:COL.slate, values:aging.map(a=>a[1])}], alto:200})}</div>
       <div class="card"><h2>Abiertos por tipo</h2>${barras(abTipo, v=>fNum(v,0), COL.slate)}</div>
+      ${hayGrupos() ? `<div class="card"><h2>Ingresados por grupo</h2><p class="hint" style="margin-top:-6px">Solicitudes del período</p>${barras(
+          [...new Set(ing.map(t => t.grupo||""))].map(g => [grupoNom(g) || "Sin grupo", ing.filter(t => (t.grupo||"")===g).length]).sort((a,b) => b[1]-a[1]), v=>fNum(v,0), COL.slate)}</div>
+        <div class="card"><h2>Ingresados por país</h2><p class="hint" style="margin-top:-6px">Solo grupos que piden país</p>${(() => { const r = [...new Set(ing.map(t => t.pais).filter(Boolean))].map(p => [p, ing.filter(t => t.pais===p).length]).sort((a,b) => b[1]-a[1]);
+          return r.length ? barras(r, v=>fNum(v,0), COL.slate) : `<div class="muted small">Sin solicitudes con país en el período</div>`; })()}</div>` : ""}
       <div class="card"><h2>Resultado de los cierres</h2>
         ${cer.length ? `<div class="split" style="margin:6px 0 12px">${res.filter(r=>r[1]).map(([l,v]) => `<div title="${l}: ${v}" style="width:${v/cer.length*100}%;background:${l==="Completado"?COL.green:l==="Rechazado"?COL.brick:COL.slate}"></div>`).join("")}</div>
         <div class="legend">${res.map(([l,v]) => `<span><i style="background:${l==="Completado"?COL.green:l==="Rechazado"?COL.brick:COL.slate}"></i>${l}: <b>${v}</b> (${fNum(v/cer.length*100,0)} %)</span>`).join("")}</div>` : `<div class="muted small">Sin cierres en el período</div>`}
@@ -1637,8 +1765,9 @@ function vRevision(){
     ${pend.length ? `<div class="grid" style="gap:12px">${pend.map(t => `<div class="card">
         <div class="row" style="gap:8px"><span class="code">${esc(t.codigo)}</span>${tagPrio(t.prioridad)}${tagAlerta(alertaDe(t))}${tagPrueba(t)}<span class="sub grow">recibida ${hace(t.created_at)}${lower(t.manager_email)!==S.me.email?` · para ${esc(nombreDe(t.manager_email))}`:""}</span></div>
         <h2 style="margin:6px 0 2px">${esc(t.titulo)}</h2>
-        <div class="sub" style="margin-bottom:10px">${esc(tipoTxt(t))} · solicitado por ${esc(nombreDe(t.solicitante_email))}</div>
+        <div class="sub" style="margin-bottom:10px">${esc(tipoLargo(t))} · solicitado por ${esc(nombreDe(t.solicitante_email))}</div>
         ${t.manager_comentario?`<div class="banner" style="margin:0 0 10px">${esc(t.manager_comentario)}</div>`:""}
+        ${(t.pre_pasos||[]).length ? `<div style="margin-bottom:10px">${listaPasos(t)}</div>` : ""}
         <dl class="kv">${detalleKV(t)}</dl>
         ${t.descripcion?`<div class="desc" style="margin-top:10px">${esc(t.descripcion)}</div>`:""}
         <label class="f" style="margin-top:12px">Comentario (obligatorio si rechazas; lo verá el solicitante)<textarea data-rcom="${t.id}" rows="2"></textarea></label>
@@ -1663,27 +1792,36 @@ async function revisarTicket(btn, id, dec, ceo, com, alTerminar){
    Aprobaciones
    ===================================================================== */
 function vAprobaciones(){
+  const prev = misPrevias().concat(rol()==="admin" ? S.tickets.filter(t => pasoActual(t) && lower(t.pre_email)!==S.me.email) : []);
   const pend = misAprobaciones().concat(rol()==="admin" ? S.tickets.filter(t => t.aprob_estado==="Pendiente" && lower(t.aprob_email)!==S.me.email) : []);
-  const hechas = S.tickets.filter(t => lower(t.aprob_resuelto_por)===S.me.email || (lower(t.aprob_email)===S.me.email && ["Aprobado","Rechazado"].includes(t.aprob_estado))).slice(0,40);
+  const hechas = S.tickets.filter(t => lower(t.aprob_resuelto_por)===S.me.email || (lower(t.aprob_email)===S.me.email && ["Aprobado","Rechazado"].includes(t.aprob_estado))
+    || (t.pre_pasos||[]).some(p => lower(p.resuelto_por)===S.me.email && ["Aprobado","Rechazado"].includes(p.estado) && !/automáticamente/.test(p.comentario||""))).slice(0,40);
+  const tarjeta = (t, previa) => { const p = pasoActual(t), para = previa ? t.pre_email : t.aprob_email;
+    return `<div class="card">
+      <div class="row" style="gap:8px"><span class="code">${esc(t.codigo)}</span>${tagPrio(t.prioridad)}${tagAlerta(alertaDe(t))}${tagPrueba(t)}<span class="sub grow">${previa ? `recibida ${hace(t.created_at)}` : `enviada ${hace(t.aprob_enviado_at)}`}${lower(para)!==S.me.email?` · para ${esc(nombreDe(para))}`:""}</span></div>
+      ${previa ? `<div class="small" style="margin-top:6px">Tu aprobación como <b>${esc(p?.nombre||"")}</b> · ${esc(grupoNom(t.grupo))}</div>` : `<div class="small" style="margin-top:6px"><b>${esc(aprobTitulo())}</b></div>`}
+      <h2 style="margin:6px 0 2px">${esc(t.titulo)}</h2>
+      <div class="sub" style="margin-bottom:10px">${esc(tipoLargo(t))} · solicitado por ${esc(nombreDe(t.solicitante_email))}</div>
+      <dl class="kv">${detalleKV(t)}</dl>
+      ${t.descripcion?`<div class="desc" style="margin-top:10px">${esc(t.descripcion)}</div>`:""}
+      ${previa && (t.pre_pasos||[]).length > 1 ? `<div style="margin-top:10px">${listaPasos(t)}</div>` : ""}
+      <label class="f" style="margin-top:12px">Comentario (obligatorio si rechazas; lo verá el solicitante)<textarea data-com="${t.id}" rows="2"></textarea></label>
+      <div class="actions" style="margin-top:10px"><button class="btn pri" data-ok="${t.id}" data-prev="${previa?1:""}">Aprobar</button><button class="btn danger" data-no="${t.id}" data-prev="${previa?1:""}">Rechazar</button><button class="btn ghost" data-open="${t.id}">Ver ticket completo</button></div>
+    </div>`; };
+  const nada = !prev.length && !pend.length;
   $("#main").innerHTML = `
-    <div class="page-h"><div class="grow"><h1>${esc(aprobTitulo())}</h1><p class="muted small">Solicitudes de Pricing que esperan tu decisión.</p></div></div>
-    ${pend.length ? `<div class="grid" style="gap:12px">${pend.map(t => `<div class="card">
-        <div class="row" style="gap:8px"><span class="code">${esc(t.codigo)}</span>${tagPrio(t.prioridad)}${tagAlerta(alertaDe(t))}${tagPrueba(t)}<span class="sub grow">enviada ${hace(t.aprob_enviado_at)}${lower(t.aprob_email)!==S.me.email?` · para ${esc(nombreDe(t.aprob_email))}`:""}</span></div>
-        <h2 style="margin:6px 0 2px">${esc(t.titulo)}</h2>
-        <div class="sub" style="margin-bottom:10px">${esc(tipoTxt(t))} · solicitado por ${esc(nombreDe(t.solicitante_email))}</div>
-        <dl class="kv">${detalleKV(t)}</dl>
-        ${t.descripcion?`<div class="desc" style="margin-top:10px">${esc(t.descripcion)}</div>`:""}
-        <label class="f" style="margin-top:12px">Comentario (obligatorio si rechazas)<textarea data-com="${t.id}" rows="2"></textarea></label>
-        <div class="actions" style="margin-top:10px"><button class="btn pri" data-ok="${t.id}">Aprobar</button><button class="btn danger" data-no="${t.id}">Rechazar</button><button class="btn ghost" data-open="${t.id}">Ver ticket completo</button></div>
-      </div>`).join("")}</div>` : `<div class="card empty">No tienes aprobaciones pendientes. ✔</div>`}
-    <h2 class="sec">Resueltas</h2>${tablaTickets(hechas, true)}`;
+    <div class="page-h"><div class="grow"><h1>Aprobaciones</h1><p class="muted small">Solicitudes de Pricing que esperan tu decisión.</p></div></div>
+    ${prev.length ? `<h2 class="sec" style="margin-top:0">Aprobaciones previas <span class="muted small" style="font-weight:500">· antes de la revisión del manager de Pricing</span></h2><div class="grid" style="gap:12px">${prev.map(t => tarjeta(t, true)).join("")}</div>` : ""}
+    ${pend.length ? `<h2 class="sec" ${prev.length?"":`style="margin-top:0"`}>${esc(aprobTitulo())}</h2><div class="grid" style="gap:12px">${pend.map(t => tarjeta(t, false)).join("")}</div>` : ""}
+    ${nada ? `<div class="card empty">No tienes aprobaciones pendientes. ✔</div>` : ""}
+    <h2 class="sec">Resueltas por mí</h2>${tablaTickets(hechas, false)}`;
   $$("[data-open]").forEach(el => el.onclick = () => abrirDetalle(+el.dataset.open));
-  const decidir = async (btn, id, dec) => { const com = $(`[data-com="${id}"]`).value.trim();
+  const decidir = async (btn, id, dec, previa) => { const com = $(`[data-com="${id}"]`).value.trim();
     if(dec==="Rechazado" && !com) return toast("Escribe el motivo del rechazo", true);
-    if(!confirm(`¿Confirmas que ${dec==="Aprobado"?"apruebas":"rechazas"} esta solicitud?`)) return;
-    try{ await conBoton(btn, () => API.resolverAprob(id, dec, com)); toast(`Solicitud ${dec==="Aprobado"?"aprobada":"rechazada"}`); await refrescar(); }catch(e){ fallo(e); } };
-  $$("[data-ok]").forEach(b => b.onclick = () => decidir(b, +b.dataset.ok, "Aprobado"));
-  $$("[data-no]").forEach(b => b.onclick = () => decidir(b, +b.dataset.no, "Rechazado"));
+    if(!confirm(`¿Confirmas que ${dec==="Aprobado"?"apruebas":"rechazas"} esta solicitud?${dec==="Rechazado"?" Se cerrará y se avisará al solicitante.":""}`)) return;
+    try{ await conBoton(btn, () => previa ? API.resolverPrevia(id, dec, com) : API.resolverAprob(id, dec, com)); toast(`Solicitud ${dec==="Aprobado"?"aprobada":"rechazada"}`); await refrescar(); }catch(e){ fallo(e); } };
+  $$("[data-ok]").forEach(b => b.onclick = () => decidir(b, +b.dataset.ok, "Aprobado", !!b.dataset.prev));
+  $$("[data-no]").forEach(b => b.onclick = () => decidir(b, +b.dataset.no, "Rechazado", !!b.dataset.prev));
 }
 
 /* =====================================================================
@@ -1693,6 +1831,7 @@ async function vUsuarios(){
   const us = S.usuarios.slice().sort((a,b) => (b.activo-a.activo) || (a.nombre||"").localeCompare(b.nombre||""));
   const optRol = sel => Object.entries(ROLES).map(([k,l])=>`<option value="${k}" ${sel===k?"selected":""}>${l}</option>`).join("");
   const doms = S.cfg.dominios || CFG_DEFAULT.dominios;
+  const GU = hayGrupos() ? grupos().filter(g => g.activo!==false) : [];
   $("#main").innerHTML = `
     <div class="page-h"><div class="grow"><h1>Usuarios</h1><p class="muted small">Todos los usuarios entran con su correo y un código de 6 dígitos que les llega por el flujo de Power Automate; la sesión dura 30 días. El administrador también puede entrar con su PIN. Si el flujo no está configurado, todos usan PIN (inicial 00000, se cambia al primer ingreso). Un usuario desactivado no puede entrar.</p></div></div>
     <div id="solic"></div>
@@ -1706,10 +1845,11 @@ async function vUsuarios(){
         <label class="small" style="grid-column:1/-1;display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="uaviso" checked style="width:auto"> Enviarle un correo avisando que ya tiene acceso, con el enlace de la app</label>
       </form>
     </div>
-    <div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th></th></tr></thead>
+    <div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th>${GU.length ? `<th title="Grupos de solicitudes que puede crear">Puede solicitar</th>` : ""}<th>Estado</th><th></th></tr></thead>
     <tbody>${us.map(u => `<tr data-id="${u.id}" style="${u.activo?"":"opacity:.6"}">
       <td><input type="text" class="unom" value="${esc(u.nombre||"")}"></td><td class="small">${esc(u.email)}</td>
       <td><select class="urol">${optRol(u.rol)}</select></td>
+      ${GU.length ? `<td class="small">${GU.map(g => `<label class="check" style="white-space:nowrap"><input type="checkbox" class="ugr" value="${esc(g.id)}" ${!Array.isArray(u.grupos) || u.grupos.includes(g.id) ? "checked" : ""}> ${esc(g.nombre)}</label>`).join("")}</td>` : ""}
       <td>${u.activo?`<span class="tag t-green">Activo</span>`:`<span class="tag t-gray">Inactivo</span>`}</td>
       <td><div class="actions" style="flex-wrap:nowrap"><button class="btn sm usave">Guardar</button>
         <button class="btn sm uact">${u.activo?"Desactivar":"Activar"}</button>
@@ -1728,7 +1868,9 @@ async function vUsuarios(){
       toast(`${nombre} ya puede entrar` + aviso); await recargar(); vUsuarios(); }catch(err){ fallo(err); } };
   $$("tr[data-id]").forEach(tr => {
     const id = tr.dataset.id, u = S.usuarios.find(x => x.id===id);
-    $(".usave",tr).onclick = async ev => { try{ await conBoton(ev.currentTarget, () => API.guardarUsuario(id, {nombre:$(".unom",tr).value.trim(), rol:$(".urol",tr).value})); toast("Usuario actualizado"); await recargar(); vUsuarios(); }catch(e){ fallo(e); } };
+    $(".usave",tr).onclick = async ev => { const c = {nombre:$(".unom",tr).value.trim(), rol:$(".urol",tr).value};
+      if(GU.length){ const m = $$(".ugr:checked",tr).map(x => x.value); c.grupos = m.length===GU.length ? null : m; }
+      try{ await conBoton(ev.currentTarget, () => API.guardarUsuario(id, c)); toast("Usuario actualizado"); await recargar(); vUsuarios(); }catch(e){ fallo(e); } };
     $(".uact",tr).onclick = async ev => {
       if(u.activo && !confirm(`¿Desactivar a ${u.nombre||u.email}? No podrá entrar.`)) return;
       try{ await conBoton(ev.currentTarget, () => API.adminUsuario({accion:"estado", id, activo:!u.activo})); toast(u.activo?"Usuario desactivado":"Usuario activado"); await recargar(); vUsuarios(); }catch(e){ fallo(e); } };
@@ -1802,7 +1944,7 @@ document.addEventListener("click", async ev => {
 /* ---------- Configuración que también edita el equipo (manager y encargado): estados y formulario ---------- */
 const cardFormulario = () => `
     <div class="card" style="margin-top:14px" id="form-card"><h2>Tipos de solicitud y formulario</h2>
-      <p class="hint" style="margin-top:-6px">Todas las solicitudes piden tipo, título, descripción y prioridad. Aquí agregas u ocultas tipos de solicitud y los campos propios de cada tipo; también los verán el manager y el CEO y llegan en los correos (variable <code>{detalle}</code>).</p>
+      <p class="hint" style="margin-top:-6px">Cada tipo pertenece a un grupo (Marketing, Comercial…) y puede tener <b>subcategorías</b> que se despliegan al elegirlo y <b>campos propios</b> (llegan en los correos con la variable <code>{detalle}</code>). Un tipo o subcategoría que ya tiene solicitudes no se puede eliminar ni renombrar, solo inhabilitar, para no perder las estadísticas.</p>
       <div class="grid" style="grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:16px" id="fe"></div>
       <div class="row" style="justify-content:flex-end;margin-top:12px"><span class="hint grow" id="fe-sucio"></span><button class="btn pri" id="g_form">Guardar formulario</button></div></div>`;
 const cardEstados = () => `
@@ -1839,21 +1981,43 @@ function montarEstados(guardar){
     aplicarEstados(); $("#est-sucio").textContent = ""; };
 }
 function montarEditorFormulario(guardar){
-  // ---- Editor del formulario
+  // ---- Editor de tipos de solicitud: grupo, opciones (subtipos) y campos propios
   const F = structuredClone(S.cfg.formulario || CFG_DEFAULT.formulario); let sel = 0, sucio = false;
+  const conG = F.tipos.some(x => x.grupo);
+  const GS = grupos();
   const marcar = () => { sucio = true; $("#fe-sucio").textContent = "Cambios sin guardar"; };
   const slug = t => (lower(t).normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"") || "campo").slice(0,30);
+  const usoTipo = n => S.tickets.filter(t => t.tipo===n).length;
+  const usoSub = (n, sn) => S.tickets.filter(t => t.tipo===n && t.subtipo===sn).length;
+  const guardados = new Set((S.cfg.formulario?.tipos || []).map(x => x.nombre));   // nombres que ya existen en la base
+  const orden = () => { const idx = F.tipos.map((x,i) => i);
+    return conG ? [...GS.map(g => g.id), ...new Set(F.tipos.map(x => x.grupo).filter(g => !GS.some(z => z.id===g)))]
+      .map(g => [g, idx.filter(i => F.tipos[i].grupo===g)]).filter(([,l]) => l.length) : [["", idx]]; };
   const pintarFE = () => {
-    const tp = F.tipos[sel];
+    const tp = F.tipos[sel], uso = tp ? usoTipo(tp.nombre) : 0;
     $("#fe").innerHTML = `
       <div>
-        <div class="bars" style="gap:4px">${F.tipos.map((x,i) => `<button class="btn sm ${i===sel?"pri":""}" data-ft="${i}" style="justify-content:space-between;width:100%;text-align:left">
-          <span class="ell" style="${x.activo===false?"text-decoration:line-through;opacity:.6":""}">${esc(x.nombre)}</span><span class="muted" style="${i===sel?"color:#fff":""}">${(x.campos||[]).length}</span></button>`).join("")}</div>
-        <div class="row" style="margin-top:10px;flex-wrap:nowrap"><input type="text" id="fe-nt" placeholder="Nuevo tipo de solicitud"><button class="btn sm" id="fe-add-t">Agregar</button></div>
+        ${orden().map(([g, l]) => `${conG ? `<div class="small muted" style="margin:10px 0 4px;font-weight:700;text-transform:uppercase;letter-spacing:.4px">${esc(grupoNom(g))}${grupoDe(g)?.activo===false?" (inactivo)":""}</div>` : ""}
+          <div class="bars" style="gap:4px">${l.map(i => { const x = F.tipos[i]; return `<button class="btn sm ${i===sel?"pri":""}" data-ft="${i}" style="justify-content:space-between;width:100%;text-align:left">
+            <span class="ell" style="${x.activo===false?"text-decoration:line-through;opacity:.6":""}">${esc(x.nombre)}</span><span class="muted" style="${i===sel?"color:#fff":""}">${(x.subtipos||[]).length ? (x.subtipos||[]).length+" sub." : ""}</span></button>`; }).join("")}</div>`).join("")}
+        <div class="row" style="margin-top:12px;flex-wrap:nowrap"><input type="text" id="fe-nt" placeholder="Nuevo tipo de solicitud"><button class="btn sm" id="fe-add-t">Agregar</button></div>
       </div>
       <div>${tp ? `
-        <div class="row" style="margin-bottom:10px"><h3 class="grow" style="margin:0">${esc(tp.nombre)}</h3>
-          <label class="check small"><input type="checkbox" id="fe-act" ${tp.activo!==false?"checked":""}> Disponible para nuevas solicitudes</label></div>
+        <div class="form" style="margin-bottom:10px">
+          <label class="f">Nombre del tipo<input type="text" id="fe-nom" value="${esc(tp.nombre)}" ${uso?`disabled title="Tiene ${uso} solicitud(es): no se puede renombrar"`:""}></label>
+          ${conG ? `<label class="f">Grupo<select id="fe-gr">${GS.map(g => `<option value="${esc(g.id)}" ${tp.grupo===g.id?"selected":""}>${esc(g.nombre)}${g.activo===false?" (inactivo)":""}</option>`).join("")}</select></label>` : ""}
+          <div class="f full row" style="gap:16px;align-items:center"><label class="check small"><input type="checkbox" id="fe-act" ${tp.activo!==false?"checked":""}> Disponible para nuevas solicitudes</label>
+            <span class="grow"></span>${uso ? `<span class="hint">${uso} solicitud(es) · solo se puede inhabilitar</span>` : `<button class="btn sm ghost" id="fe-del" style="color:var(--brick)">Eliminar tipo</button>`}</div>
+        </div>
+        <h3 style="margin:6px 0 4px">Subcategorías <span class="muted small" style="font-weight:500">· se despliegan al elegir este tipo (ej. Descuentos adicionales → Paquete de Proyecto)</span></h3>
+        ${(tp.subtipos||[]).length ? `<div class="tbl-wrap"><table><thead><tr><th>Subcategoría</th><th style="width:120px">Disponible</th><th style="width:150px"></th></tr></thead><tbody>
+          ${tp.subtipos.map((o,i) => { const u = usoSub(tp.nombre, o.nombre); return `<tr data-so="${i}">
+            <td><input type="text" class="so-n" value="${esc(o.nombre)}" ${u?`disabled title="Tiene ${u} solicitud(es): no se puede renombrar"`:""}></td>
+            <td><label class="check"><input type="checkbox" class="so-a" ${o.activo!==false?"checked":""}></label></td>
+            <td><div class="actions" style="flex-wrap:nowrap"><button class="btn sm so-up" title="Subir">▲</button><button class="btn sm so-dn" title="Bajar">▼</button>${u ? `<span class="hint" title="Tiene solicitudes: solo se puede inhabilitar">${u} sol.</span>` : `<button class="btn sm so-del" title="Quitar" style="color:var(--brick)">✕</button>`}</div></td></tr>`; }).join("")}
+          </tbody></table></div>` : `<div class="muted small" style="padding:4px 0">Sin subcategorías: el tipo se elige directo.</div>`}
+        <div class="row" style="margin-top:8px;flex-wrap:nowrap;max-width:460px"><input type="text" id="so-new" placeholder="Nueva subcategoría"><button class="btn sm" id="so-add">Agregar subcategoría</button></div>
+        <h3 style="margin:18px 0 4px">Campos propios del tipo</h3>
         ${(tp.campos||[]).length ? `<div class="tbl-wrap"><table><thead><tr><th>Campo</th><th>Tipo</th><th>Opciones (lista)</th><th>Obligatorio</th><th></th></tr></thead><tbody>
           ${tp.campos.map((c,i) => `<tr data-fc="${i}">
             <td><input type="text" class="fc-et" value="${esc(c.etiqueta)}"></td>
@@ -1861,16 +2025,35 @@ function montarEditorFormulario(guardar){
             <td><input type="text" class="fc-op" value="${esc((c.opciones||[]).join(", "))}" placeholder="Opción 1, Opción 2" ${c.tipo==="lista"?"":"disabled"}></td>
             <td><label class="check"><input type="checkbox" class="fc-ob" ${c.obligatorio?"checked":""}></label></td>
             <td><div class="actions" style="flex-wrap:nowrap"><button class="btn sm fc-up" title="Subir">▲</button><button class="btn sm fc-dn" title="Bajar">▼</button><button class="btn sm fc-del" title="Quitar" style="color:var(--brick)">✕</button></div></td></tr>`).join("")}
-          </tbody></table></div>` : `<div class="muted small" style="padding:8px 0">Este tipo no tiene campos propios.</div>`}
+          </tbody></table></div>` : `<div class="muted small" style="padding:4px 0">Este tipo no tiene campos propios.</div>`}
         <div class="row" style="margin-top:10px"><button class="btn sm" id="fe-add-c">+ Agregar campo</button></div>
-        <h3 style="margin:16px 0 8px">Vista previa</h3><div class="box"><div class="form">${(tp.campos||[]).map(c => campoInput(c, "", "prev")).join("") || `<span class="muted small">Sin campos adicionales.</span>`}</div></div>` : ""}
+        <h3 style="margin:16px 0 8px">Vista previa</h3><div class="box"><div class="form">
+          ${(tp.subtipos||[]).some(o => o.activo!==false) ? `<label class="f full">Subcategoría<select><option>— Selecciona —</option>${tp.subtipos.filter(o => o.activo!==false).map(o => `<option>${esc(o.nombre)}</option>`).join("")}</select></label>` : ""}
+          ${(tp.campos||[]).map(c => campoInput(c, "", "prev")).join("") || ((tp.subtipos||[]).length ? "" : `<span class="muted small">Sin campos adicionales.</span>`)}</div></div>` : ""}
       </div>`;
     $$("[data-ft]").forEach(b => b.onclick = () => { sel = +b.dataset.ft; pintarFE(); });
-    $("#fe-add-t").onclick = () => { const n = $("#fe-nt").value.trim(); if(!n) return;
+    $("#fe-add-t").onclick = () => { const n = $("#fe-nt").value.trim().replace(/\s+/g," "); if(!n) return;
       if(F.tipos.some(x => lower(x.nombre)===lower(n))) return toast("Ese tipo ya existe", true);
-      F.tipos.push({nombre:n, activo:true, campos:[]}); sel = F.tipos.length-1; marcar(); pintarFE(); };
+      const g = conG ? (tp?.grupo && grupoDe(tp.grupo)?.activo!==false ? tp.grupo : (GS.find(x => x.activo!==false)||{}).id) : undefined;
+      F.tipos.push({nombre:n, ...(conG?{grupo:g}:{}), activo:true, campos:[], subtipos:[]}); sel = F.tipos.length-1; marcar(); pintarFE(); };
     if(!tp) return;
+    $("#fe-nom").onchange = e => { const n = e.target.value.trim().replace(/\s+/g," ");
+      if(!n || F.tipos.some((x,i) => i!==sel && lower(x.nombre)===lower(n))){ toast(n ? "Ese tipo ya existe" : "El nombre no puede quedar vacío", true); return pintarFE(); }
+      tp.nombre = n; marcar(); pintarFE(); };
+    $("#fe-gr") && ($("#fe-gr").onchange = e => { tp.grupo = e.target.value; marcar(); pintarFE(); });
     $("#fe-act").onchange = e => { tp.activo = e.target.checked; marcar(); pintarFE(); };
+    $("#fe-del") && ($("#fe-del").onclick = () => { if(!confirm(`¿Eliminar el tipo "${tp.nombre}"? No tiene solicitudes.`)) return; F.tipos.splice(sel,1); sel = 0; marcar(); pintarFE(); });
+    $("#so-add").onclick = () => { const n = $("#so-new").value.trim().replace(/\s+/g," "); if(!n) return;
+      tp.subtipos = tp.subtipos || []; if(tp.subtipos.some(o => lower(o.nombre)===lower(n))) return toast("Esa subcategoría ya existe", true);
+      tp.subtipos.push({nombre:n, activo:true}); marcar(); pintarFE(); };
+    $("#so-new").onkeydown = e => { if(e.key==="Enter"){ e.preventDefault(); $("#so-add").click(); } };
+    $$("[data-so]").forEach(tr => { const i = +tr.dataset.so, o = tp.subtipos[i];
+      $(".so-n",tr).onchange = e => { const n = e.target.value.trim(); if(!n || tp.subtipos.some((x,j) => j!==i && lower(x.nombre)===lower(n))){ toast("Nombre inválido o repetido", true); return pintarFE(); } o.nombre = n; marcar(); pintarFE(); };
+      $(".so-a",tr).onchange = e => { o.activo = e.target.checked; marcar(); pintarFE(); };
+      $(".so-up",tr).onclick = () => { if(i>0){ [tp.subtipos[i-1], tp.subtipos[i]] = [tp.subtipos[i], tp.subtipos[i-1]]; marcar(); pintarFE(); } };
+      $(".so-dn",tr).onclick = () => { if(i<tp.subtipos.length-1){ [tp.subtipos[i+1], tp.subtipos[i]] = [tp.subtipos[i], tp.subtipos[i+1]]; marcar(); pintarFE(); } };
+      $(".so-del",tr) && ($(".so-del",tr).onclick = () => { tp.subtipos.splice(i,1); marcar(); pintarFE(); });
+    });
     $("#fe-add-c").onclick = () => { tp.campos = tp.campos || []; let base = "campo", id = base, k = 2; const ids = new Set(tp.campos.map(c => c.id));
       while(ids.has(id)) id = base + "_" + k++; tp.campos.push({id, etiqueta:"Nuevo campo", tipo:"texto", obligatorio:false}); marcar(); pintarFE(); };
     $$("[data-fc]").forEach(tr => { const i = +tr.dataset.fc, c = tp.campos[i];
@@ -1890,18 +2073,152 @@ function montarEditorFormulario(guardar){
     if(!F.tipos.some(x => x.activo!==false)) return toast("Debe quedar al menos un tipo disponible", true);
     const malas = F.tipos.flatMap(x => (x.campos||[]).filter(c => c.tipo==="lista" && !(c.opciones||[]).length).map(c => `${x.nombre} → ${c.etiqueta}`));
     if(malas.length) return toast(`Agrega opciones a la lista: ${malas[0]}`, true);
-    await guardar(e.currentTarget, "formulario", F); TIPOS = F.tipos.map(x => x.nombre); sucio = false; $("#fe-sucio").textContent = "";
+    const btn = e.currentTarget;
+    await guardar(btn, "formulario", F); TIPOS = F.tipos.map(x => x.nombre); sucio = false; $("#fe-sucio").textContent = "";
   };
+}
 
+/* ---------- Grupos y flujos de aprobación previa · Países (admin y manager de Pricing) ---------- */
+const dlUsuarios = () => `<datalist id="dl-us">${S.usuarios.filter(u => u.activo).map(u => `<option value="${esc(lower(u.email))}">${esc(u.nombre||u.email)}</option>`).join("")}</datalist>`;
+const correoOk = e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
+const cardFlujos = () => `
+    <div class="card" style="margin-top:14px" id="flu-card"><h2>Grupos de solicitudes y flujos de aprobación</h2>
+      <p class="hint" style="margin-top:-6px">Cada grupo reúne tipos de solicitud y define quién aprueba <b>antes</b> del manager de Pricing, en el orden de la lista. Después sigue siempre el flujo de Pricing: <b>Manager de Pricing → CEO (si el manager lo pide) → Encargado</b>. El paso <b>Gerente del país</b> toma el gerente configurado para el país que elige el solicitante. Si quien aprueba es el mismo solicitante, ese paso se aprueba solo. Un grupo con solicitudes no se puede eliminar, solo inhabilitar.</p>
+      <div id="flu" class="grid" style="gap:12px"></div>
+      <div class="row" style="margin-top:12px;flex-wrap:nowrap;max-width:520px"><input type="text" id="flu-n" placeholder="Nuevo grupo (ej. Solicitudes Proyectos)"><button class="btn sm" id="flu-add">Agregar grupo</button></div>
+      <div class="row" style="justify-content:flex-end;margin-top:12px"><span class="hint grow" id="flu-sucio"></span><button class="btn pri" id="g_flu">Guardar grupos y flujos</button></div>${dlUsuarios()}</div>`;
+function montarFlujos(guardar){
+  const G = structuredClone(S.cfg.flujos?.grupos || CFG_DEFAULT.flujos.grupos);
+  const sucio = () => { $("#flu-sucio").textContent = "Cambios sin guardar"; };
+  const uso = id => S.tickets.filter(t => t.grupo===id).length;
+  const tiposEn = id => (S.cfg.formulario?.tipos || []).filter(x => x.grupo===id);
+  const pintar = () => {
+    $("#flu").innerHTML = G.map((g,gi) => { const u = uso(g.id), tps = tiposEn(g.id);
+      return `<div class="box" data-gi="${gi}" style="${g.activo===false?"opacity:.75":""}">
+        <div class="row" style="gap:12px;flex-wrap:wrap;align-items:center">
+          <input type="text" class="g-nom" value="${esc(g.nombre)}" style="max-width:300px;font-weight:700">
+          <label class="check small"><input type="checkbox" class="g-act" ${g.activo!==false?"checked":""}> Disponible</label>
+          <label class="check small"><input type="checkbox" class="g-pais" ${g.pide_pais?"checked":""}> Pide país</label>
+          <span class="grow"></span>
+          ${u || tps.length ? `<span class="hint">${u} solicitud(es) · ${tps.length} tipo(s)</span>` : `<button class="btn sm ghost g-del" style="color:var(--brick)">Eliminar grupo</button>`}</div>
+        <div class="small muted" style="margin:6px 0 8px">Tipos: ${tps.length ? tps.map(x => esc(x.nombre) + (x.activo===false?" (inactivo)":"")).join(" · ") : "ninguno (se asignan en Tipos de solicitud)"}</div>
+        ${(g.pasos||[]).length ? `<div class="tbl-wrap"><table><thead><tr><th style="width:36px">#</th><th>Nombre del paso</th><th style="width:190px">Quién aprueba</th><th>Correo del aprobador</th><th style="width:130px"></th></tr></thead><tbody>
+          ${g.pasos.map((p,pi) => `<tr data-pi="${pi}"><td class="num">${pi+1}</td>
+            <td><input type="text" class="p-nom" value="${esc(p.nombre||"")}" placeholder="Ej. Director de Marketing"></td>
+            <td><select class="p-tipo"><option value="fijo" ${p.tipo!=="pais"?"selected":""}>Correo fijo</option><option value="pais" ${p.tipo==="pais"?"selected":""}>Gerente del país</option></select></td>
+            <td>${p.tipo==="pais" ? `<span class="small muted">Según el país elegido (ver Países y gerentes)</span>${g.pide_pais?"":` <span class="small" style="color:var(--brick)">· activa "Pide país"</span>`}`
+                : `<input type="email" class="p-mail" list="dl-us" value="${esc(p.email||"")}" placeholder="nombre@legrand.com" style="${p.email?"":"border-color:var(--brick)"}">${p.email && !S.usuarios.some(x => lower(x.email)===lower(p.email)) ? `<div class="small muted">Aún no es usuario: al entrar con su correo se registra solo</div>` : ""}`}</td>
+            <td><div class="actions" style="flex-wrap:nowrap"><button class="btn sm p-up">▲</button><button class="btn sm p-dn">▼</button><button class="btn sm p-del" style="color:var(--brick)">✕</button></div></td></tr>`).join("")}
+          </tbody></table></div>` : `<div class="muted small">Sin aprobaciones previas: va directo al manager de Pricing.</div>`}
+        <div class="row" style="margin-top:8px;gap:8px"><button class="btn sm p-add">+ Agregar aprobador</button></div>
+        <div class="flujo" style="margin-top:8px"><span class="muted small">Flujo:</span> ${[...(g.pasos||[]).map(p => `<span class="fx ${p.tipo!=="pais" && !p.email ? "err" : ""}">${esc(p.nombre || "Aprobación")}</span>`), `<span class="fx">Manager de Pricing</span>`, `<span class="fx">CEO (si aplica)</span>`, `<span class="fx">Encargado</span>`].join(" → ")}</div>
+      </div>`; }).join("");
+    $$("[data-gi]", $("#flu")).forEach(box => { const g = G[+box.dataset.gi];
+      $(".g-nom",box).onchange = e => { const n = e.target.value.trim(); if(!n){ toast("El nombre no puede quedar vacío", true); return pintar(); } g.nombre = n; sucio(); };
+      $(".g-act",box).onchange = e => { g.activo = e.target.checked; sucio(); pintar(); };
+      $(".g-pais",box).onchange = e => { g.pide_pais = e.target.checked; sucio(); pintar(); };
+      $(".g-del",box) && ($(".g-del",box).onclick = () => { if(!confirm(`¿Eliminar el grupo "${g.nombre}"?`)) return; G.splice(+box.dataset.gi, 1); sucio(); pintar(); });
+      $(".p-add",box).onclick = () => { (g.pasos ||= []).push({nombre:"", tipo:"fijo", email:""}); sucio(); pintar(); };
+      $$("[data-pi]", box).forEach(tr => { const i = +tr.dataset.pi, p = g.pasos[i];
+        $(".p-nom",tr).onchange = e => { p.nombre = e.target.value.trim(); sucio(); pintar(); };
+        $(".p-tipo",tr).onchange = e => { p.tipo = e.target.value; if(p.tipo==="pais"){ p.email = ""; if(!p.nombre) p.nombre = "Gerente de país"; } sucio(); pintar(); };
+        $(".p-mail",tr) && ($(".p-mail",tr).onchange = e => { const v = lower(e.target.value.trim()); if(v && !correoOk(v)) toast("Ese correo no parece válido", true); p.email = v; sucio(); pintar(); });
+        $(".p-up",tr).onclick = () => { if(i>0){ [g.pasos[i-1], g.pasos[i]] = [g.pasos[i], g.pasos[i-1]]; sucio(); pintar(); } };
+        $(".p-dn",tr).onclick = () => { if(i<g.pasos.length-1){ [g.pasos[i+1], g.pasos[i]] = [g.pasos[i], g.pasos[i+1]]; sucio(); pintar(); } };
+        $(".p-del",tr).onclick = () => { g.pasos.splice(i,1); sucio(); pintar(); };
+      });
+    });
+  };
+  pintar();
+  $("#flu-add").onclick = () => { const n = $("#flu-n").value.trim().replace(/\s+/g," "); if(!n) return;
+    if(G.some(g => lower(g.nombre)===lower(n))) return toast("Ese grupo ya existe", true);
+    let id = (lower(n).normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"") || "grupo").slice(0,20), b = id, k = 2;
+    while(G.some(g => g.id===id)) id = b + "_" + k++;
+    G.push({id, nombre:n, activo:true, pide_pais:false, pasos:[]}); $("#flu-n").value = ""; sucio(); pintar(); };
+  $("#g_flu").onclick = async e => { const btn = e.currentTarget;
+    for(const g of G) for(const p of (g.pasos||[])){
+      if(!p.nombre) return toast(`Ponle nombre a cada paso del grupo "${g.nombre}"`, true);
+      if(p.tipo!=="pais" && p.email && !correoOk(p.email)) return toast(`Revisa el correo de "${p.nombre}" en "${g.nombre}"`, true);
+      if(p.tipo==="pais" && !g.pide_pais) return toast(`El grupo "${g.nombre}" tiene un paso de gerente de país: activa "Pide país"`, true);
+    }
+    await guardar(btn, "flujos", {grupos:G});
+    const faltan = G.filter(g => g.activo!==false).flatMap(g => (g.pasos||[]).filter(p => p.tipo!=="pais" && !p.email).map(p => `${g.nombre} → ${p.nombre}`));
+    $("#flu-sucio").innerHTML = faltan.length ? `<span style="color:var(--brick)">Falta el correo de: ${esc(faltan.join(", "))}. Mientras tanto no se podrán crear solicitudes de ese grupo.</span>` : "";
+    if(S.tab==="config") pintar(); };
+}
+const cardPaises = () => `
+    <div class="card" style="margin-top:14px" id="pai-card"><h2>Países y gerentes de país</h2>
+      <p class="hint" style="margin-top:-6px">Los grupos que "piden país" muestran esta lista en la solicitud, y el paso <b>Gerente del país</b> envía la aprobación al gerente de ese país. Un país con solicitudes no se puede eliminar, solo inhabilitar.</p>
+      <div class="tbl-wrap" style="max-width:860px"><table><thead><tr><th>País</th><th>Gerente de país (correo)</th><th style="width:110px">Disponible</th><th style="width:110px" class="r">Solicitudes</th><th style="width:110px"></th></tr></thead><tbody id="pai-l"></tbody></table></div>
+      <div class="row" style="margin-top:10px;flex-wrap:nowrap;max-width:520px"><input type="text" id="pai-n" placeholder="Nuevo país"><button class="btn sm" id="pai-add">Agregar</button></div>
+      <div class="row" style="justify-content:flex-end;margin-top:12px"><span class="hint grow" id="pai-sucio"></span><button class="btn pri" id="g_pai">Guardar países</button></div></div>`;
+function montarPaises(guardar){
+  const L = structuredClone(S.cfg.paises?.lista || CFG_DEFAULT.paises.lista);
+  const sucio = () => { $("#pai-sucio").textContent = "Cambios sin guardar"; };
+  const uso = n => S.tickets.filter(t => t.pais===n).length;
+  const pintar = () => {
+    $("#pai-l").innerHTML = L.map((p,i) => { const u = uso(p.nombre); return `<tr data-pa="${i}" style="${p.activo===false?"opacity:.6":""}">
+      <td><input type="text" class="pa-n" value="${esc(p.nombre)}" ${u?`disabled title="Tiene solicitudes: no se puede renombrar"`:""}></td>
+      <td><input type="email" class="pa-m" list="dl-us" value="${esc(p.gerente_email||"")}" placeholder="gerente@legrand.com" style="${p.gerente_email?"":"border-color:var(--brick)"}"></td>
+      <td><label class="check"><input type="checkbox" class="pa-a" ${p.activo!==false?"checked":""}></label></td>
+      <td class="r num">${u}</td>
+      <td class="r">${i>0?`<a href="#" class="pa-up">▲</a> `:""}${i<L.length-1?`<a href="#" class="pa-dn">▼</a> `:""}${u?"":`<a href="#" class="pa-x" style="color:var(--brick);margin-left:6px">Quitar</a>`}</td></tr>`; }).join("");
+    $$("[data-pa]").forEach(tr => { const i = +tr.dataset.pa, p = L[i];
+      $(".pa-n",tr).onchange = e => { const n = e.target.value.trim(); if(!n || L.some((x,j) => j!==i && lower(x.nombre)===lower(n))){ toast("Nombre inválido o repetido", true); return pintar(); } p.nombre = n; sucio(); };
+      $(".pa-m",tr).onchange = e => { const v = lower(e.target.value.trim()); if(v && !correoOk(v)) toast("Ese correo no parece válido", true); p.gerente_email = v; sucio(); pintar(); };
+      $(".pa-a",tr).onchange = e => { p.activo = e.target.checked; sucio(); pintar(); };
+      $(".pa-up",tr) && ($(".pa-up",tr).onclick = e => { e.preventDefault(); [L[i-1], L[i]] = [L[i], L[i-1]]; sucio(); pintar(); });
+      $(".pa-dn",tr) && ($(".pa-dn",tr).onclick = e => { e.preventDefault(); [L[i+1], L[i]] = [L[i], L[i+1]]; sucio(); pintar(); });
+      $(".pa-x",tr) && ($(".pa-x",tr).onclick = e => { e.preventDefault(); L.splice(i,1); sucio(); pintar(); });
+    });
+  };
+  pintar();
+  $("#pai-add").onclick = () => { const n = $("#pai-n").value.trim().replace(/\s+/g," "); if(!n) return;
+    if(L.some(p => lower(p.nombre)===lower(n))) return toast("Ese país ya existe", true);
+    L.push({nombre:n, activo:true, gerente_email:""}); $("#pai-n").value = ""; sucio(); pintar(); };
+  $("#pai-n").onkeydown = e => { if(e.key==="Enter"){ e.preventDefault(); $("#pai-add").click(); } };
+  $("#g_pai").onclick = async e => { const btn = e.currentTarget;
+    const mal = L.find(p => p.gerente_email && !correoOk(p.gerente_email)); if(mal) return toast(`Revisa el correo del gerente de ${mal.nombre}`, true);
+    await guardar(btn, "paises", {lista:L});
+    const faltan = L.filter(p => p.activo!==false && !p.gerente_email).map(p => p.nombre);
+    $("#pai-sucio").innerHTML = faltan.length ? `<span style="color:var(--brick)">Sin gerente: ${esc(faltan.join(", "))}. Las solicitudes de esos países no se podrán enviar hasta configurarlo.</span>` : ""; };
+}
+/* ---------- Manager y encargado por tipo (admin y manager de Pricing) ---------- */
+function cardAsignacion(){
+  const c = S.cfg, as = c.asignacion, rv = c.revision || {default_email:"", por_tipo:{}};
+  const act = S.usuarios.filter(u => u.activo);
+  const atienden = act.filter(u => ["encargado","manager","admin"].includes(u.rol)), revisores = act.filter(u => ["manager","admin"].includes(u.rol));
+  const optU = (lista, sel, vacio) => `<option value="">${vacio}</option>` + lista.map(u => `<option value="${esc(lower(u.email))}" ${lower(sel)===lower(u.email)?"selected":""}>${esc(u.nombre||u.email)} · ${ROLES[u.rol]}</option>`).join("");
+  const tps = (c.formulario?.tipos || []).filter(x => x.activo!==false).map(x => x.nombre);
+  return `<div class="card" style="margin-top:14px"><h2>Manager y encargado de Pricing</h2>
+      <p class="hint" style="margin-top:-6px">Después de las aprobaciones previas del grupo, la solicitud va al <b>manager</b> que la revisa. Si la aprueba (y, cuando lo pida, el CEO también), pasa al <b>encargado</b> que la atiende. Si un tipo no tiene regla, se usa el predeterminado. Sin manager configurado, va directo al encargado.</p>
+      <div class="form"><label class="f">Manager que revisa (predeterminado)<select id="c_mdef">${optU(revisores, rv.default_email, "Sin revisión del manager")}</select></label>
+        <label class="f">Encargado que atiende (predeterminado)<select id="c_def">${optU(atienden, as.default_email, "Sin asignar (lo toma el equipo)")}</select></label></div>
+      <div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Tipo de solicitud</th><th>Manager que revisa</th><th>Encargado que atiende</th></tr></thead>
+        <tbody>${tps.map(tp => `<tr><td>${esc(tp)}${hayGrupos()?`<div class="small muted">${esc(grupoNom(tipoCfg(tp)?.grupo))}</div>`:""}</td><td><select data-mtp="${esc(tp)}">${optU(revisores, (rv.por_tipo||{})[tp], "Usar el predeterminado")}</select></td><td><select data-tp="${esc(tp)}">${optU(atienden, (as.por_tipo||{})[tp], "Usar el predeterminado")}</select></td></tr>`).join("")}</tbody></table></div>
+      <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn pri" id="g_as">Guardar</button></div></div>`;
+}
+function montarAsignacion(){
+  $("#g_as").onclick = async e => { const btn = e.currentTarget;   // el botón se toma antes de cualquier await
+    const por = {...((S.cfg.asignacion||{}).por_tipo||{})}, mpor = {...((S.cfg.revision||{}).por_tipo||{})};   // conserva las reglas de tipos inactivos
+    $$("[data-tp]").forEach(s => { if(s.value) por[s.dataset.tp] = s.value; else delete por[s.dataset.tp]; });
+    $$("[data-mtp]").forEach(s => { if(s.value) mpor[s.dataset.mtp] = s.value; else delete mpor[s.dataset.mtp]; });
+    const rev = {default_email:$("#c_mdef").value, por_tipo:mpor}, asg = {default_email:$("#c_def").value, por_tipo:por};
+    try{ await conBoton(btn, async () => { await API.guardarConfig("revision", rev); await API.guardarConfig("asignacion", asg); });
+      S.cfg.revision = rev; S.cfg.asignacion = asg; toast("Manager y encargado guardados"); }catch(err){ fallo(err); } };
 }
 
 function vConfigEquipo(){
   $("#main").innerHTML = `
-    <div class="page-h"><div class="grow"><h1>Configuración</h1><p class="muted small">Como ${esc(ROLES[rol()])} puedes ajustar los tipos de solicitud, su formulario y los estados de trabajo. Aplica de inmediato para todos.</p></div></div>
-    ${cardEstados()}
-    ${cardFormulario()}`;
+    <div class="page-h"><div class="grow"><h1>Configuración</h1><p class="muted small">Como ${esc(ROLES[rol()])} puedes ajustar ${rol()==="manager" ? "los grupos y flujos de aprobación, los países, el manager y el encargado por tipo, " : ""}los tipos de solicitud, su formulario y los estados de trabajo. Aplica de inmediato para todos.</p></div></div>
+    ${rol()==="manager" && hayGrupos() ? cardFlujos() + cardPaises() : ""}
+    ${rol()==="manager" ? cardAsignacion() : ""}
+    ${cardFormulario()}
+    ${cardEstados()}`;
   const guardar = async (btn, clave, valor) => { try{ await conBoton(btn, () => API.guardarConfig(clave, valor)); S.cfg[clave] = valor; toast("Configuración guardada"); }catch(e){ fallo(e); } };
   montarEstados(guardar); montarEditorFormulario(guardar);
+  if($("#flu-card")){ montarFlujos(guardar); montarPaises(guardar); }
+  if($("#g_as")) montarAsignacion();
 }
 
 async function vConfig(){
@@ -1945,16 +2262,11 @@ async function vConfig(){
         <div class="row" style="justify-content:flex-end"><button class="btn" id="g_prueba">Enviarme correo de prueba</button><button class="btn pri" id="g_app">Guardar</button></div></div>
     </div>
 
-    <div class="card" style="margin-top:14px"><h2>Flujo de asignación</h2>
-      <p class="hint" style="margin-top:-6px">Cada solicitud nueva va primero al <b>manager</b> que la revisa. Si la aprueba (y, cuando lo pida, el CEO también), pasa al <b>encargado</b> que la atiende. Si un tipo no tiene regla, se usa el predeterminado. Sin manager configurado, la solicitud va directo al encargado.</p>
-      <div class="form"><label class="f">Manager que revisa (predeterminado)<select id="c_mdef">${optU(revisores, rv.default_email, "Sin revisión del manager")}</select></label>
-        <label class="f">Encargado que atiende (predeterminado)<select id="c_def">${optU(atienden, as.default_email, "Sin asignar (lo toma el equipo)")}</select></label></div>
-      <div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Tipo de solicitud</th><th>Manager que revisa</th><th>Encargado que atiende</th></tr></thead>
-        <tbody>${TIPOS.map((tp,i) => `<tr><td>${esc(tp)}</td><td><select data-mtp="${i}">${optU(revisores, (rv.por_tipo||{})[tp], "Usar el predeterminado")}</select></td><td><select data-tp="${i}">${optU(atienden, (as.por_tipo||{})[tp], "Usar el predeterminado")}</select></td></tr>`).join("")}</tbody></table></div>
-      <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn pri" id="g_as">Guardar flujo</button></div></div>
+    ${hayGrupos() ? cardFlujos() + cardPaises() : ""}
+    ${cardAsignacion()}
 
-    ${cardEstados()}
     ${cardFormulario()}
+    ${cardEstados()}
 
     <div class="card" style="margin-top:14px"><h2>Plantillas de correo</h2>
       <div class="form">
@@ -1981,13 +2293,8 @@ async function vConfig(){
       if(!dom.length) throw new Error("Debe quedar al menos un dominio permitido");
       await API.guardarConfig("dominios", dom); S.cfg.dominios = dom; }catch(err){ fallo(err); } };
   $("#g_prueba").onclick = async e => { try{ await conBoton(e.currentTarget, () => API.pruebaCorreo()); toast(S.cfg.flow_url ? "Correo de prueba enviado al flujo" : "Aviso de prueba creado (sin flujo configurado)"); cargarLog(); await recargar(); }catch(err){ fallo(err); } };
-  $("#g_as").onclick = async e => { const btn = e.currentTarget, por = {}, mpor = {};   // el botón se toma antes de cualquier await
-    $$("[data-tp]").forEach(s => { if(s.value) por[TIPOS[+s.dataset.tp]] = s.value; });
-    $$("[data-mtp]").forEach(s => { if(s.value) mpor[TIPOS[+s.dataset.mtp]] = s.value; });
-    const rev = {default_email:$("#c_mdef").value, por_tipo:mpor}, asg = {default_email:$("#c_def").value, por_tipo:por};
-    try{ await conBoton(btn, async () => { await API.guardarConfig("revision", rev); await API.guardarConfig("asignacion", asg); });
-      S.cfg.revision = rev; S.cfg.asignacion = asg; toast("Flujo de asignación guardado"); }catch(err){ fallo(err); } };
-  montarEstados(guardar); montarEditorFormulario(guardar);
+  montarEstados(guardar); montarEditorFormulario(guardar); montarAsignacion();
+  if($("#flu-card")){ montarFlujos(guardar); montarPaises(guardar); }
 
   const cargarTpl = () => { const p = S.cfg.plantillas[$("#c_ev").value] || {asunto:"",cuerpo:""}; $("#c_as").value = p.asunto||""; $("#c_cu").value = p.cuerpo||""; };
   $("#c_ev").onchange = cargarTpl; cargarTpl();
@@ -2017,7 +2324,8 @@ const opcionesAtienden = sel => `<option value="">Sin asignar</option>` + S.usua
 
 
 /* ---------- PDF de auditoría (una vez aprobada) ---------- */
-const aprobadaParaAuditoria = t => !["Revisión manager","Pendiente aprobación"].includes(t.estado)
+const aprobadaParaAuditoria = t => !["Aprobación previa","Revisión manager","Pendiente aprobación"].includes(t.estado)
+  && !(t.pre_pasos||[]).some(p => ["Pendiente","Rechazado"].includes(p.estado))
   && !["Pendiente","Rechazado"].includes(t.manager_estado) && !["Pendiente","Rechazado"].includes(t.aprob_estado);
 function imprimirAuditoria(t, bit, adj, notas){
   const w = window.open("", "_blank");
@@ -2028,6 +2336,7 @@ function imprimirAuditoria(t, bit, adj, notas){
   const campos = camposDe(t.tipo).filter(c => (t.datos||{})[c.id]!=null && (t.datos||{})[c.id]!=="")
     .map(c => fila(esc(c.etiqueta), `<span class="pre">${esc(t.datos[c.id])}</span>`)).join("");
   const decisiones = [
+    ...(t.pre_pasos||[]).map(p => [esc(p.nombre), p.estado, p.resuelto_por || p.email, p.resuelto_at, p.comentario]),
     ["Revisión del manager", t.manager_estado, t.manager_resuelto_por || t.manager_email, t.manager_resuelto_at, t.manager_comentario],
     ...(t.requiere_aprobacion || t.aprob_estado!=="No aplica" ? [[esc(ap.titulo||"Aprobación"), t.aprob_estado, t.aprob_resuelto_por || t.aprob_email, t.aprob_resuelto_at, t.aprob_comentario]] : [])
   ];
@@ -2052,7 +2361,7 @@ function imprimirAuditoria(t, bit, adj, notas){
       <div style="text-align:right"><div class="code">${esc(t.codigo)}</div><div class="sello">${esc(t.estado.toUpperCase())}</div></div></div>
 
     <h2>1. Datos de la solicitud</h2><table class="kv">
-      ${fila("Título", esc(t.titulo))}${fila("Tipo de solicitud", esc(tipoTxt(t)))}${fila("Prioridad", esc(t.prioridad))}
+      ${fila("Título", esc(t.titulo))}${t.grupo && hayGrupos() ? fila("Grupo", esc(grupoNom(t.grupo))) : ""}${fila("Tipo de solicitud", esc(tipoTxt(t)))}${t.pais ? fila("País", esc(t.pais)) : ""}${fila("Prioridad", esc(t.prioridad))}
       ${fila("Solicitado por", n(t.solicitante_email))}${fila("Fecha de solicitud", f(t.created_at))}
       ${t.descripcion ? fila("Descripción", `<div class="pre">${esc(t.descripcion)}</div>`) : ""}${campos}</table>
 
@@ -2087,10 +2396,18 @@ function imprimirAuditoria(t, bit, adj, notas){
 /* ---------- Nueva solicitud ---------- */
 function abrirNuevo(){
   const rv = S.cfg.revision || {}, mgr = rv.default_email;
+  const conGrupos = hayGrupos(), gs = conGrupos ? gruposPermitidos() : [];
+  if(conGrupos && !gs.length) return toast("Todavía no tienes habilitado ningún grupo de solicitudes. Pídeselo al administrador.", true);
+  const tiposN = conGrupos ? gs.flatMap(g => tiposDeGrupo(g.id)) : tiposActivos();
+  const grupoTipo = tp => tipoCfg(tp)?.grupo;
   modal(`
     <div class="modal-h"><div><h1>Nueva solicitud de Pricing</h1><div class="muted small">Para solicitudes que no son SPA, SPE ni SDE.</div></div><button class="x">×</button></div>
     <form class="form" id="fnuevo">
-      <label class="f full">Tipo de solicitud<select id="ntipo" required>${tiposActivos().map(x=>`<option>${esc(x)}</option>`).join("")}</select></label>
+      <label class="f full">Tipo de solicitud<select id="ntipo" required>${conGrupos
+        ? `<option value="">— Selecciona —</option>` + gs.map(g => `<optgroup label="${esc(g.nombre)}">${tiposDeGrupo(g.id).map(x => `<option>${esc(x)}</option>`).join("")}</optgroup>`).join("")
+        : tiposN.map(x=>`<option>${esc(x)}</option>`).join("")}</select></label>
+      <label class="f full hidden" id="nsub-w">Subcategoría<select id="nsub"></select></label>
+      <label class="f full hidden" id="npais-w">País<select id="npais"><option value="">— Selecciona el país —</option>${paisesAct().map(p => `<option>${esc(p.nombre)}</option>`).join("")}</select></label>
       <label class="f full hidden" id="notro-w">Especifica el tipo<input type="text" id="notro"></label>
       <label class="f full">Título<input type="text" id="ntit" required maxlength="160" placeholder="Resumen corto de la solicitud"></label>
       <label class="f full">Descripción y justificación<textarea id="ndesc" rows="4" placeholder="Contexto, alcance, condiciones comerciales, competencia…"></textarea></label>
@@ -2099,12 +2416,23 @@ function abrirNuevo(){
       <div class="f full"><span>Archivos adjuntos (opcional · máx. 10 MB por archivo)</span>
         <label class="btn sm" style="align-self:flex-start">📎 Agregar archivos<input type="file" id="nadj" class="hidden" multiple></label>
         <div id="nadj-l" class="small muted"></div></div>
-      <div class="full hint">Tu solicitud pasará primero por la revisión del manager${mgr?` (${esc(nombreDe(mgr))})`:""}; te avisaremos cada avance. El equipo de Pricing te indicará la fecha estimada de entrega.</div>
+      <div class="full hint" id="nflujo">${conGrupos ? "Tu solicitud pasará primero por las aprobaciones de su área y luego por la revisión del manager de Pricing" : `Tu solicitud pasará primero por la revisión del manager${mgr?` (${esc(nombreDe(mgr))})`:""}`}; te avisaremos cada avance. El equipo de Pricing te indicará la fecha estimada de entrega.</div>
       <div class="full row" style="justify-content:flex-end"><button type="button" class="btn" id="ncancel">Cancelar</button><button class="btn pri" type="submit" id="ncrear">Enviar solicitud</button></div>
     </form>`);
   $("#ncancel").onclick = cerrarModal;
-  const pintarCampos = () => { $("#notro-w").classList.toggle("hidden", $("#ntipo").value!=="Otros"); $("#ncampos").innerHTML = camposHTML($("#ntipo").value, {}, "nc"); };
-  $("#ntipo").onchange = pintarCampos; pintarCampos();
+  const hint0 = $("#nflujo").innerHTML;
+  const pintarCampos = () => { const tp = $("#ntipo").value, gid = grupoTipo(tp);
+    $("#notro-w").classList.toggle("hidden", tp!=="Otros"); $("#ncampos").innerHTML = tp ? camposHTML(tp, {}, "nc") : "";
+    const subs = subtiposAct(tp); $("#nsub-w").classList.toggle("hidden", !subs.length); $("#nsub").required = !!subs.length;
+    $("#nsub").innerHTML = `<option value="">— Selecciona —</option>` + subs.map(x => `<option>${esc(x)}</option>`).join("");
+    const pp = !!(conGrupos && gid && grupoDe(gid)?.pide_pais); $("#npais-w").classList.toggle("hidden", !pp); $("#npais").required = pp;
+    avisoFalta(); };
+  // aviso solo si falta configurar algún aprobador de esa categoría
+  const avisoFalta = () => { const gid = grupoTipo($("#ntipo").value);
+    const falta = conGrupos && gid ? pasosPrevios(gid, $("#npais").value).filter(p => !p.email) : [];
+    $("#nflujo").innerHTML = hint0 + (falta.length ? `<div style="color:var(--brick);margin-top:4px">Falta configurar el aprobador "${esc(falta[0].nombre)}"; avísale al manager de Pricing.</div>` : ""); };
+  $("#ntipo").onchange = pintarCampos; $("#npais").onchange = avisoFalta;
+  pintarCampos();
   let archivos = [];
   const pintarAdj = () => { $("#nadj-l").innerHTML = archivos.map((f,i) => `<div class="row" style="gap:8px;padding:2px 0">📎 ${esc(f.name)} <span class="muted">${fBytes(f.size)}</span> <a href="#" data-qa="${i}" style="color:var(--brick)">quitar</a></div>`).join("");
     $$("[data-qa]").forEach(a => a.onclick = e => { e.preventDefault(); archivos.splice(+a.dataset.qa, 1); pintarAdj(); }); };
@@ -2112,8 +2440,10 @@ function abrirNuevo(){
   $("#fnuevo").onsubmit = async e => {
     e.preventDefault();
     const num = v => v==="" ? null : Number(v);
+    if(!$("#ntipo").value) return toast("Elige el tipo de solicitud", true);
     const t = {tipo:$("#ntipo").value, tipo_otro:$("#ntipo").value==="Otros" ? $("#notro").value.trim()||null : null,
       titulo:$("#ntit").value.trim(), descripcion:$("#ndesc").value.trim(), prioridad:$("#nprio").value};
+    if(conGrupos){ if(subtiposAct(t.tipo).length) t.subtipo = $("#nsub").value || null; if(grupoDe(grupoTipo(t.tipo))?.pide_pais) t.pais = $("#npais").value || null; }
     try{ t.datos = leerCampos(t.tipo, "nc"); }catch(err){ return toast(err.message, true); }
     try{
       await conBoton($("#ncrear"), async () => {
@@ -2124,7 +2454,9 @@ function abrirNuevo(){
         const pos = colaGlobal().findIndex(x => x.id===nuevo.id) + 1;
         modal(`<div class="modal-h"><div><div class="code">${esc(nuevo.codigo)}</div><h1>¡Solicitud enviada!</h1></div><button class="x">×</button></div>
           <div class="ok-pop">
-            <p style="margin-top:0">${nuevo.estado==="Revisión manager"
+            <p style="margin-top:0">${nuevo.estado==="Aprobación previa"
+              ? `Tu solicitud pasa primero a la aprobación de <b>${esc(pasoActual(nuevo)?.nombre||"")}</b> (${esc(nombreDe(nuevo.pre_email))})${(nuevo.pre_pasos||[]).length>1?" y luego a las demás aprobaciones previas":""}. Después sigue a la <b>revisión del manager de Pricing</b> y a la <b>cola de atención</b>.`
+              : nuevo.estado==="Revisión manager"
               ? `Tu solicitud pasa primero a la <b>revisión del manager de Pricing</b>. Una vez aprobada, entra a la <b>cola de atención</b> del equipo de Pricing.`
               : `Tu solicitud pasó a la <b>cola de atención</b> del equipo de Pricing${pos?` (posición <b>#${pos}</b>)`:""}.`}</p>
             <p>Te avisaremos por correo cada avance y puedes seguirla en <b>Mis solicitudes</b>.</p>
@@ -2159,6 +2491,15 @@ function abrirCierre(id){
 }
 
 /* ---------- Detalle del ticket ---------- */
+// Tipos para cambiar en el detalle: el equipo ve todos (agrupados); el solicitante solo los de su mismo grupo
+function opcionesTipo(t, equipo){
+  const act = (S.cfg.formulario?.tipos || []).filter(x => x.activo!==false && (equipo || !hayGrupos() || x.grupo===t.grupo));
+  const opt = n => `<option ${t.tipo===n?"selected":""}>${esc(n)}</option>`;
+  if(!hayGrupos()) return [...new Set([t.tipo, ...act.map(x => x.nombre)])].map(opt).join("");
+  const gs = [...new Set(act.map(x => x.grupo))];
+  return (act.some(x => x.nombre===t.tipo) ? "" : opt(t.tipo)) +
+    gs.map(g => `<optgroup label="${esc(grupoNom(g))}">${act.filter(x => x.grupo===g).map(x => opt(x.nombre)).join("")}</optgroup>`).join("");
+}
 async function abrirDetalle(id){
   let t = S.tickets.find(x => x.id===id);
   if(!t) return toast("Ticket no encontrado", true);
@@ -2184,7 +2525,9 @@ async function abrirDetalle(id){
       <div class="f full"><span>Encargado de Pricing</span><div class="row" id="reasig" style="gap:10px;align-items:center">
         <b>${esc(t.asignado_email ? nombreDe(t.asignado_email) : "Sin asignar")}</b>
         ${enCola(t) ? `<button type="button" class="btn sm" id="a_reasig">${t.asignado_email ? "Reasignar…" : "Asignar…"}</button>` : ""}</div></div>` : ""}
-      <label class="f">Tipo<select id="e_tipo">${[...new Set([t.tipo, ...tiposActivos()])].map(x=>`<option ${t.tipo===x?"selected":""}>${esc(x)}</option>`).join("")}</select></label>
+      <label class="f">Tipo<select id="e_tipo">${opcionesTipo(t, st)}</select></label>
+      ${st && (subtiposAct(t.tipo).length || t.subtipo) ? `<label class="f">Subcategoría<select id="e_subtipo"><option value="">—</option>${[...new Set([...subtiposAct(t.tipo), ...(t.subtipo?[t.subtipo]:[])])].map(x => `<option ${t.subtipo===x?"selected":""}>${esc(x)}</option>`).join("")}</select></label>` : ""}
+      ${st && (t.pais || grupoDe(t.grupo)?.pide_pais) ? `<label class="f">País<select id="e_pais"><option value="">—</option>${[...new Set([...paisesAct().map(p => p.nombre), ...(t.pais?[t.pais]:[])])].map(x => `<option ${t.pais===x?"selected":""}>${esc(x)}</option>`).join("")}</select></label>` : ""}
       ${camposHTML(t.tipo, t.datos, "ec")}
       <label class="f full">Título<input type="text" id="e_titulo" value="${esc(t.titulo)}"></label>
       <label class="f full">Descripción<textarea id="e_descripcion" rows="4">${esc(v("descripcion",""))}</textarea></label>
@@ -2205,7 +2548,7 @@ async function abrirDetalle(id){
       ${puedeCerrar(t) ? `<button class="btn pri" id="a_cerrar" ${t.aprob_estado==="Pendiente"?"disabled title='Hay una aprobación pendiente'":""}>Cerrar ticket…</button>` : ""}
       ${puedeCerrar(t) && t.estado!=="En espera de información" ? `<button class="btn" id="a_info" title="La solicitud pasa a 'En espera de información'; cuando el solicitante responda vuelve directo a tu cola">Pedir información al solicitante…</button>` : ""}
       ${puedeCerrar(t) ? `<button class="btn" id="a_devolver" title="Por ejemplo, si requiere ${esc(aprobTitulo())}: el manager la revisa de nuevo y decide">Devolver al manager…</button>` : ""}
-      ${!enCola(t) ? `<span class="hint">${t.estado==="Revisión manager" ? "Esperando la revisión del manager." : `Esperando ${esc(aprobTitulo())}.`} El encargado podrá trabajarla cuando pase a la cola.</span>` : ""}</div>`;
+      ${!enCola(t) ? `<span class="hint">${t.estado==="Aprobación previa" ? `Esperando la aprobación de ${esc(pasoActual(t)?.nombre||"")}.` : t.estado==="Revisión manager" ? "Esperando la revisión del manager." : `Esperando ${esc(aprobTitulo())}.`} El encargado podrá trabajarla cuando pase a la cola.</span>` : ""}</div>`;
   } else if(st && cerrado && staff()){
     acciones = `<div class="actions" style="margin-top:12px"><button class="btn" id="a_reabrir">Reabrir ticket</button></div>`;
   }
@@ -2222,6 +2565,16 @@ async function abrirDetalle(id){
   // Posición en la cola (para el solicitante)
   const colaBox = !cerrado && !st && pos ? (() => { const c = S.cola.find(x => x.ticket_id===id); return c ? `<div class="box ok"><h3>Tu lugar en la cola: #${c.posicion} de ${c.total}</h3>
     <div class="small">${c.adelante===0?"Es la siguiente en atención.":`Hay ${c.adelante} solicitud${c.adelante>1?"es":""} antes de la tuya.`}</div>${pista(c)}${pasos(t)}</div>` : ""; })() : "";
+
+  // Aprobaciones previas (director del área, gerente de país…)
+  let previa = "";
+  if((t.pre_pasos||[]).length){
+    const rech = (t.pre_pasos||[]).some(p => p.estado==="Rechazado"), listo = (t.pre_pasos||[]).every(p => p.estado==="Aprobado");
+    previa = `<div class="box ${t.estado==="Aprobación previa" ? "ap" : rech ? "no" : listo ? "ok" : ""}"><h3>Aprobaciones previas${hayGrupos() && t.grupo ? ` · ${esc(grupoNom(t.grupo))}` : ""}</h3>
+      ${listaPasos(t)}
+      ${esPreviaDe(t) ? `<label class="f" style="margin-top:10px">Comentario (obligatorio si rechazas)<textarea id="pv_com" rows="3"></textarea></label>
+        <div class="actions" style="margin-top:10px"><button class="btn pri" id="pv_ok">Aprobar como ${esc(pasoActual(t).nombre)}</button><button class="btn danger" id="pv_no">Rechazar</button></div>` : ""}</div>`;
+  }
 
   // Revisión del manager
   let revision = "";
@@ -2257,7 +2610,7 @@ async function abrirDetalle(id){
     <div class="modal-h">
       <div><div class="row" style="gap:8px"><span class="code" style="font-size:16px">${esc(t.codigo)}</span>${tagEstado(t.estado)}${tagAprob(t)}${tagAlerta(a)}${tagPrueba(t)}${!cerrado&&st&&pos?`<span class="tag t-slate">#${pos} en cola</span>`:""}</div>
         <h1 style="margin-top:6px">${esc(t.titulo)}</h1>
-        <div class="muted small">${esc(tipoTxt(t))} · Solicitado por ${esc(nombreDe(t.solicitante_email))} el ${fFecha(t.created_at)}</div></div>
+        <div class="muted small">${esc(tipoLargo(t))} · Solicitado por ${esc(nombreDe(t.solicitante_email))} el ${fFecha(t.created_at)}</div></div>
       <div class="row" style="gap:8px;flex-wrap:nowrap;align-items:flex-start">${staff() && aprobadaParaAuditoria(t) ? `<button class="btn sm" id="a_pdf" title="Abre un documento con las aprobaciones y el historial para imprimir o guardar como PDF">🖨 PDF de auditoría</button>` : ""}<button class="x">×</button></div>
     </div>
     ${t.estado==="En espera de información" && esMio(t) ? `<div class="box ap" style="margin-bottom:12px"><h3>Pricing necesita información</h3>
@@ -2276,7 +2629,7 @@ async function abrirDetalle(id){
           <label class="btn sm" style="margin-top:8px">Adjuntar archivo<input type="file" id="adj_in" class="hidden" multiple></label></div>
       </div>
       <div class="grid" style="gap:14px;align-content:start">
-        ${revision}${aprob}
+        ${previa}${revision}${aprob}
         ${verNotas && (equipo || notas.length) ? `<div class="card flat"><h3>Notas de seguimiento <span class="muted small" style="font-weight:500">· ${equipo?"le llegan por correo al solicitante":"del equipo de Pricing"}</span></h3>
           ${equipo && !esCerrado(t) ? `<textarea id="nt_txt" rows="2" placeholder="Agrega una nota (avance, llamada, supuesto, pendiente…)"></textarea>
           <div class="row" style="justify-content:flex-end;margin:8px 0 6px"><button class="btn sm pri" id="nt_btn">Agregar nota</button></div>` : ""}
@@ -2296,7 +2649,7 @@ async function abrirDetalle(id){
   $("#fedit") && ($("#fedit").onsubmit = async e => {
     e.preventDefault(); const c = {};
     try{ const d = leerCampos(t.tipo, "ec", t.datos||{}); if(JSON.stringify(d)!==JSON.stringify(t.datos||{})) c.datos = d; }catch(err){ return toast(err.message, true); }
-    for(const k of ["estado","prioridad","fecha_eta","tipo","titulo","descripcion"]){
+    for(const k of ["estado","prioridad","fecha_eta","tipo","subtipo","pais","titulo","descripcion"]){
       const el = $("#e_"+k); if(!el || el.disabled) continue;
       let val = el.value.trim(); if(el.type==="number") val = val==="" ? null : Number(val); else if(val==="") val = null;
       const cur = t[k]==null || t[k]==="" ? null : (el.type==="number" ? Number(t[k]) : String(t[k]));
@@ -2309,6 +2662,12 @@ async function abrirDetalle(id){
     try{ await API.actualizar(id, c); toast("Cambios guardados"); await recargarDetalle(); }catch(err){ fallo(err); }
   });
   $("#a_cerrar") && ($("#a_cerrar").onclick = () => abrirCierre(id));
+  const decidirPrevia = async (btn, dec) => { const com = $("#pv_com").value.trim();
+    if(dec==="Rechazado" && !com) return toast("Escribe el motivo del rechazo", true);
+    if(!confirm(`¿Confirmas que ${dec==="Aprobado"?"apruebas":"rechazas"} esta solicitud?${dec==="Rechazado"?" Se cerrará y se avisará al solicitante.":""}`)) return;
+    try{ await conBoton(btn, () => API.resolverPrevia(id, dec, com)); toast(`Solicitud ${dec==="Aprobado"?"aprobada":"rechazada"}`); await recargarDetalle(); }catch(e){ fallo(e); } };
+  $("#pv_ok") && ($("#pv_ok").onclick = e => decidirPrevia(e.currentTarget, "Aprobado"));
+  $("#pv_no") && ($("#pv_no").onclick = e => decidirPrevia(e.currentTarget, "Rechazado"));
   const marcaEta = () => { const l = $("#e_eta_lbl"); if(!l) return; const e = $("#e_estado")?.value || t.estado;
     l.innerHTML = "Fecha estimada de entrega (ETA)" + (enCola(t) && etaObligatoria(e) ? ' <b style="color:var(--brick)">*</b>' : ' <span class="muted">(opcional en este estado)</span>'); };
   marcaEta(); $("#e_estado") && ($("#e_estado").onchange = marcaEta);
@@ -2397,6 +2756,7 @@ function evento(b){
     case "Cambio": txt = `Cambió <b>${esc(CAMPOS[b.campo]||b.campo)}</b>: ${esc(valorLegible(b.campo,b.valor_anterior))} → <b>${esc(valorLegible(b.campo,b.valor_nuevo))}</b>`; break;
     case "Comentario": cls="c"; txt = "Comentó"; break;
     case "Solicitud de aprobación": cls="a"; txt = `Solicitó ${esc(aprobTitulo())} a <b>${esc(nombreDe(b.valor_nuevo))}</b>`; break;
+    case "Aprobación previa": cls = b.valor_nuevo==="Aprobado" ? "c" : "r"; txt = `${esc(b.valor_anterior||"Aprobación previa")}: <b>${esc(b.valor_nuevo)}</b>`; break;
     case "Revisión manager": cls = /^Aprobado/.test(b.valor_nuevo||"") ? "c" : "r"; txt = `Manager: <b>${esc(b.valor_nuevo)}</b>`; break;
     case "Decisión de aprobación": cls = b.valor_nuevo==="Aprobado" ? "c" : "r"; txt = `<b>${esc(b.valor_nuevo)}</b> · ${esc(aprobTitulo())}`; break;
     case "Cierre": cls="c"; txt = `Cerró el ticket: <b>${esc(b.valor_nuevo)}</b>`; break;
