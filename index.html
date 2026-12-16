@@ -1449,7 +1449,7 @@ function vInicio(){
     ${lista.length ? `<div class="queue" id="queue">${lista.map(t => `<div class="qi ${pos.get(t.id)===1?"first":""}" data-id="${t.id}">
         <div class="hd" title="Arrastrar">⠿</div><div class="pos">${pos.get(t.id)}</div>
         <div class="main" data-open="${t.id}"><div class="row" style="gap:8px"><span class="code">${esc(t.codigo)}</span>${tagPrueba(t)}<span class="tt ell grow">${esc(t.titulo)}</span></div>
-          <div class="meta">${tagPrio(t.prioridad)}${tagEstado(t.estado)}${tagAprob(t)}${tagAlerta(alertaDe(t))}
+          <div class="meta">${tagEstado(t.estado)}${tagAprob(t)}${tagAlerta(alertaDe(t))}
             <span class="sub">${esc(nombreDe(t.solicitante_email))} · ${hace(t.created_at)}</span>
             ${puedeEta(t) ? `<label class="eta-in ${t.fecha_eta||!etaObligatoria(t.estado)?"":"falta"}" data-stop>Estimado <input type="date" data-eta="${t.id}" value="${t.fecha_eta||""}" min="${dia(t.created_at)}"></label>`
               : `<span class="sub">· estimado ${fFecha(t.fecha_eta)}</span>`}</div></div>
