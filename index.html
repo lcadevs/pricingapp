@@ -493,12 +493,16 @@ const gruposPermitidos = () => grupos().filter(g => g.activo!==false && tiposDeG
 function pasosPrevios(gid, pais){
   const g = grupoDe(gid); if(!g) return [];
   return (g.pasos || []).flatMap(p => p.tipo==="pais"
-    ? (g.pide_pais && pais ? [{nombre:`${p.nombre||"Gerente de país"} · ${pais}`, email:lower(paisesAct().find(x => x.nombre===pais)?.gerente_email || "")}] : [])
-    : [{nombre:p.nombre||"Aprobación", email:lower(p.email||"")}]);
+    ? (g.pide_pais && pais ? [{nombre:`${p.nombre||"Gerente de país"} · ${pais}`, emails:correosDe(paisesAct().find(x => x.nombre===pais)?.gerente_email)}] : [])
+    : [{nombre:p.nombre||"Aprobación", emails:correosDe(p.email)}]).map(x => ({...x, email:x.emails[0]||""}));
 }
 const pasoActual = t => t.estado==="Aprobación previa" && t.pre_idx!=null ? (t.pre_pasos||[])[t.pre_idx] : null;
-const esPreviaDe = t => !!pasoActual(t) && (lower(t.pre_email)===S.me.email || rol()==="admin");
-const misPrevias = () => S.tickets.filter(t => pasoActual(t) && lower(t.pre_email)===S.me.email);
+// Un paso puede tener varios aprobadores: aprueba el primero que responda
+const correosDe = v => [...new Set(String(v||"").split(/[,;\s]+/).map(x => lower(x.trim())).filter(Boolean))];
+const aprobadoresActuales = t => (t.pre_emails && t.pre_emails.length ? t.pre_emails : (t.pre_email ? [lower(t.pre_email)] : []));
+const nombresDe = l => l.map(nombreDe).join(" o ");
+const esPreviaDe = t => !!pasoActual(t) && (aprobadoresActuales(t).includes(S.me.email) || rol()==="admin");
+const misPrevias = () => S.tickets.filter(t => pasoActual(t) && aprobadoresActuales(t).includes(S.me.email));
 const nAprob = () => misAprobaciones().length + misPrevias().length;
 const tipoLargo = t => [hayGrupos() && t.grupo ? grupoNom(t.grupo) : "", tipoTxt(t), t.pais||""].filter(Boolean).join(" · ");
 function listaPasos(t){
@@ -506,7 +510,8 @@ function listaPasos(t){
   return `<div class="pv">${L.map((p,i) => { const actual = t.estado==="Aprobación previa" && i===t.pre_idx;
     const est = actual ? "Esperando" : p.estado==="Pendiente" ? (esCerrado(t) ? "No aplica" : "En espera") : p.estado;
     const c = {Aprobado:"t-green", Rechazado:"t-brick", Esperando:"t-olive"}[est] || "t-gray";
-    return `<div class="pv-i"><span class="tag ${c}">${esc(est)}</span><div><b>${esc(p.nombre)}</b> · ${esc(nombreDe(p.email))}
+    const quien = p.resuelto_por && ["Aprobado","Rechazado"].includes(p.estado) ? nombreDe(p.resuelto_por) : nombresDe(p.emails && p.emails.length ? p.emails : [p.email]);
+    return `<div class="pv-i"><span class="tag ${c}">${esc(est)}</span><div><b>${esc(p.nombre)}</b> · ${esc(quien)}
       ${p.resuelto_at ? `<span class="muted small"> · ${fFechaHora(p.resuelto_at)}</span>` : ""}${p.comentario ? `<div class="small muted" style="white-space:pre-wrap">${esc(p.comentario)}</div>` : ""}</div></div>`; }).join("")}</div>`;
 }
 function campoInput(c, val, pre){
@@ -722,7 +727,7 @@ const Demo = {
         : [{nombre:`Gerente de país · ${t.pais}`, email:ger}, {nombre:"Director Comercial", email:"director.comercial@legrand.com"}];
       const pend = t.estado==="Aprobación previa", base = t.created_at.slice(0,10);
       t.pre_pasos = L.map(p => pend ? {...p, estado:"Pendiente"} : {...p, estado:"Aprobado", resuelto_at:base+"T16:00:00Z", resuelto_por:p.email});
-      t.pre_idx = pend ? 0 : null; t.pre_email = pend ? L[0].email : null;
+      t.pre_idx = pend ? 0 : null; t.pre_email = pend ? L[0].email : null; t.pre_emails = pend ? [L[0].email] : null;
       if(pend) Object.assign(t, {manager_email:null, manager_estado:"No aplica", manager_resuelto_at:null, manager_resuelto_por:null, fecha_eta:null}); });
     T.forEach(t => { t.codigo = "PRC-"+String(t.id).padStart(5,"0");
       B.push({id:B.length+1, ticket_id:t.id, usuario_email:t.solicitante_email, accion:"Creación", campo:null, valor_anterior:null, valor_nuevo:t.tipo, comentario:null, created_at:t.created_at}); });
@@ -745,7 +750,7 @@ const Demo = {
       solicitante:nom(t.solicitante_email), encargado:t.asignado_email?nom(t.asignado_email):"el equipo de Pricing", vencimiento:fFecha(t.fecha_vencimiento), eta:fFecha(t.fecha_eta),
       monto:t.monto_impacto!=null?fNum(t.monto_impacto)+" "+t.moneda:"—", descuento:t.descuento_pct!=null?t.descuento_pct+" %":"—", horas:t.horas_ejecucion??"—",
       resolucion:t.resolucion||"", resultado:t.estado, link:app+"?ticket="+t.codigo} : {link:app};
-    Object.assign(v, {aprobacion:ap.titulo||"Aprobación", aprobador:evento==="previa" && t ? nom(t.pre_email) : ap.nombre||"", manager:t&&t.manager_email?nom(t.manager_email):"el manager de Pricing",
+    Object.assign(v, {aprobacion:ap.titulo||"Aprobación", aprobador:evento==="previa" && t ? nom(para) : ap.nombre||"", manager:t&&t.manager_email?nom(t.manager_email):"el manager de Pricing",
       nota:"—", comentario:"—", decision:"", siguiente:"", autor:"",
       detalle: t ? [...(t.pais?[`País: ${t.pais}`]:[]), ...camposDe(t.tipo).filter(c => (t.datos||{})[c.id]).map(c => `${c.etiqueta}: ${t.datos[c.id]}`)].join("\n") : ""}, extra);
     this.db.notifs.unshift({id:++this.db.seq.n, ticket_id:t?.id||null, codigo:t?.codigo||null, evento, para_email:lower(para),
@@ -829,7 +834,7 @@ const API_DEMO = {
   async guardarConfig(clave, valor){ Demo.db.cfg[clave] = clon(valor); Demo.save(); },
   async tickets(){ const st = ["encargado","manager","admin"].includes(S.me.rol);
     return clon(Demo.db.tickets.filter(t => st || S.me.rol==="aprobador" || t.solicitante_id===S.me.id || lower(t.asignado_email)===S.me.email || lower(t.aprob_email)===S.me.email
-      || lower(t.pre_email)===S.me.email || (t.pre_pasos||[]).some(p => lower(p.email)===S.me.email))).sort((a,b)=>b.id-a.id); },
+      || aprobadoresActuales(t).includes(S.me.email) || (t.pre_pasos||[]).some(p => lower(p.email)===S.me.email || (p.emails||[]).includes(S.me.email)))).sort((a,b)=>b.id-a.id); },
   async miCola(){ const c = Demo.db.tickets.filter(t => !t.cerrado_at && esEstadoCola(t.estado)).sort((a,b)=>(a.orden??1e9)-(b.orden??1e9)||a.id-b.id);
     return c.map((t,i) => ({ticket_id:t.id, posicion:i+1, total:c.length, adelante:i, sid:t.solicitante_id})).filter(x => x.sid===S.me.id); },
   async horas(){ return staff() ? clon(Demo.db.horas) : []; },
@@ -851,8 +856,8 @@ const API_DEMO = {
       if(g.pide_pais){ if(!paisesAct().some(p => p.nombre===t.pais)) throw new Error("Elige el país de la solicitud"); } else t.pais = null;
       for(const p of pasosPrevios(g.id, t.pais)){
         if(!p.email) throw new Error(`Falta configurar el correo del aprobador "${p.nombre}". Avísale al manager de Pricing o al administrador.`);
-        const auto = p.email===S.me.email;
-        pre.push(auto ? {...p, estado:"Aprobado", comentario:"Aprobado automáticamente: es quien hace la solicitud", resuelto_at:now, resuelto_por:p.email} : {...p, estado:"Pendiente"});
+        const auto = p.emails.includes(S.me.email);
+        pre.push(auto ? {...p, estado:"Aprobado", comentario:"Aprobado automáticamente: es quien hace la solicitud", resuelto_at:now, resuelto_por:S.me.email} : {...p, estado:"Pendiente"});
       }
     }
     const row = {tipo_otro:null, subtipo:null, pais:null, descripcion:"", cliente:"", linea_producto:"", fecha_vencimiento:null, monto_impacto:null, moneda:"USD",
@@ -861,9 +866,9 @@ const API_DEMO = {
       requiere_aprobacion:false, aprob_email:null, aprob_estado:"No aplica", aprob_comentario:null, aprob_enviado_at:null, aprob_resuelto_at:null, aprob_resuelto_por:null,
       manager_email:regla("revision"), manager_comentario:null, manager_resuelto_at:null, manager_resuelto_por:null,
       horas_ejecucion:null, resolucion:null, cerrado_por:null, created_at:now, updated_at:now, cerrado_at:null,
-      grupo, pre_pasos:pre, pre_idx:null, pre_email:null};
+      grupo, pre_pasos:pre, pre_idx:null, pre_email:null, pre_emails:null};
     const pi = pre.findIndex(p => p.estado==="Pendiente");
-    if(pi>=0) Object.assign(row, {estado:"Aprobación previa", pre_idx:pi, pre_email:pre[pi].email, manager_email:null, manager_estado:"No aplica", orden:null});
+    if(pi>=0) Object.assign(row, {estado:"Aprobación previa", pre_idx:pi, pre_email:pre[pi].email, pre_emails:pre[pi].emails, manager_email:null, manager_estado:"No aplica", orden:null});
     else if(row.manager_email){ Object.assign(row, {estado:"Revisión manager", manager_estado:"Pendiente", orden:null}); }
     else Object.assign(row, {estado:"En cola", manager_estado:"No aplica", asignado_email:regla("asignacion"), orden:Demo.sigOrden()});
     Demo.db.tickets.push(row); Demo.log(id, "Creación", null, null, row.tipo);
@@ -871,7 +876,7 @@ const API_DEMO = {
     if(row.asignado_email) Demo.log(id, "Cambio", "asignado_email", null, row.asignado_email);
     pre.filter(p => p.estado==="Aprobado").forEach(p => Demo.log(id, "Aprobación previa", null, p.nombre, "Aprobado", p.comentario));
     Demo.notificar(row, "recibido", row.solicitante_email);
-    if(row.estado==="Aprobación previa") Demo.notificar(row, "previa", row.pre_email);
+    if(row.estado==="Aprobación previa") row.pre_emails.forEach(e => Demo.notificar(row, "previa", e));
     else if(row.manager_email) Demo.notificar(row, "revision", row.manager_email); else Demo.notificar(row, "nuevo", row.asignado_email);
     Demo.save(); return clon(row);
   },
@@ -903,7 +908,7 @@ const API_DEMO = {
     Object.assign(t, {cerrado_at:Demo.ahora(), cerrado_por:S.me.email, resolucion:"Cancelada por el solicitante" + (mot ? ": "+mot : ".")});
     Demo.log(id, "Cancelación", null, null, "Cancelado", mot);
     const ex = {comentario:mot||"—"};
-    if(antes.estado==="Aprobación previa") Demo.notificar(t, "cancelado", antes.pre_email, ex);
+    if(antes.estado==="Aprobación previa") aprobadoresActuales(antes).forEach(e => Demo.notificar(t, "cancelado", e, ex));
     if(antes.manager_estado==="Pendiente") Demo.notificar(t, "cancelado", antes.manager_email, ex);
     if(antes.aprob_estado==="Pendiente") Demo.notificar(t, "cancelado", antes.aprob_email, ex);
     if(esEstadoCola(antes.estado)) Demo.notificar(t, "cancelado", antes.asignado_email, ex);
@@ -972,20 +977,24 @@ const API_DEMO = {
   async resolverPrevia(id, dec, com){
     const t = Demo.t(id), cfg = Demo.db.cfg; com = (com||"").trim() || null;
     if(t.estado!=="Aprobación previa" || t.pre_idx==null) throw new Error("Esta solicitud no tiene una aprobación previa pendiente");
-    if(lower(t.pre_email)!==S.me.email && S.me.rol!=="admin") throw new Error(`Este paso le corresponde a ${nombreDe(t.pre_email)}`);
+    if(!aprobadoresActuales(t).includes(S.me.email) && S.me.rol!=="admin") throw new Error(`Este paso le corresponde a ${nombresDe(aprobadoresActuales(t))}`);
     if(dec==="Rechazado" && !com) throw new Error("Indica el motivo del rechazo");
     const i = t.pre_idx, paso = t.pre_pasos[i].nombre, now = Demo.ahora();
     Object.assign(t.pre_pasos[i], {estado:dec, resuelto_at:now, resuelto_por:S.me.email}, com ? {comentario:com} : {});
+    // la misma persona no aprueba dos veces: sus pasos siguientes quedan aprobados
+    const autos = dec==="Aprobado" ? t.pre_pasos.slice(i+1).filter(p => p.estado==="Pendiente" && (lower(p.email)===S.me.email || (p.emails||[]).includes(S.me.email))) : [];
+    autos.forEach(p => Object.assign(p, {estado:"Aprobado", comentario:`Aprobado automáticamente: ya lo aprobó como ${paso}`, resuelto_at:now, resuelto_por:S.me.email}));
     let sig;
     if(dec==="Rechazado"){ Demo.cambio(t, {estado:"Rechazado"}); Object.assign(t, {pre_idx:null, resolucion:com, cerrado_at:now, cerrado_por:S.me.email}); sig = "La solicitud queda cerrada."; }
     else { const j = t.pre_pasos.findIndex(p => p.estado==="Pendiente");
-      if(j>=0){ Object.assign(t, {pre_idx:j, pre_email:t.pre_pasos[j].email}); sig = `Ahora pasa a ${t.pre_pasos[j].nombre} (${nombreDe(t.pre_email)}).`; }
+      if(j>=0){ Object.assign(t, {pre_idx:j, pre_email:t.pre_pasos[j].email, pre_emails:t.pre_pasos[j].emails||[t.pre_pasos[j].email]}); sig = `Ahora pasa a ${t.pre_pasos[j].nombre} (${nombresDe(t.pre_emails)}).`; }
       else { const regla = k => lower(((cfg[k]||{}).por_tipo||{})[t.tipo] || (cfg[k]||{}).default_email) || null, m = regla("revision"); t.pre_idx = null;
         if(m){ Demo.cambio(t, {estado:"Revisión manager", manager_email:m, manager_estado:"Pendiente"}); Demo.notificar(t, "revision", m); sig = "Ahora pasa a la revisión del manager de Pricing."; }
         else { const e = regla("asignacion"); Demo.cambio(t, {estado:"En cola", manager_estado:"No aplica", asignado_email:e}); t.orden = Demo.sigOrden(); Demo.notificar(t, "nuevo", e); sig = "Pasa a la cola de atención de Pricing."; } } }
     Demo.log(id, "Aprobación previa", null, paso, dec, com);
+    autos.forEach(p => Demo.log(id, "Aprobación previa", null, p.nombre, "Aprobado", p.comentario));
     Demo.notificar(t, "previa_decision", t.solicitante_email, {decision:dec==="Aprobado"?"aprobó":"rechazó", comentario:com||"—", siguiente:sig, paso, aprobador:S.me.nombre||S.me.email});
-    if(t.estado==="Aprobación previa") Demo.notificar(t, "previa", t.pre_email);
+    if(t.estado==="Aprobación previa") aprobadoresActuales(t).forEach(e => Demo.notificar(t, "previa", e));
     Demo.save(); return clon(t);
   },
   async resolverAprob(id, dec, com){
@@ -1087,6 +1096,9 @@ setInterval(async () => {
   if(!S.me || document.hidden) return;
   if(!DEMO && sesionVencida()){ await API.salir(); location.reload(); return; }
   if($("#modal-root").innerHTML || $("#np-root").innerHTML) return;
+  // no redibujar pantallas de edición (se perderían cambios sin guardar) ni si se está escribiendo en un campo
+  if(["config","usuarios"].includes(S.tab)) return;
+  const foco = document.activeElement; if(foco && foco.closest && foco.closest("#main") && /^(INPUT|TEXTAREA|SELECT)$/.test(foco.tagName)) return;
   try{ await recargar(); pintarApp(true); }catch(e){}
 }, 60000);
 
@@ -1366,7 +1378,7 @@ function vMis(){
   const card = t => {
     const c = S.cola.find(x => x.ticket_id===t.id);
     let pos;
-    if(t.estado==="Aprobación previa") pos = `<div class="posbox wait"><div class="big">En aprobación</div><div class="of">Con ${esc(nombreDe(t.pre_email))}</div></div>`;
+    if(t.estado==="Aprobación previa") pos = `<div class="posbox wait"><div class="big">En aprobación</div><div class="of">Con ${esc(nombresDe(aprobadoresActuales(t)))}</div></div>`;
     else if(t.estado==="Revisión manager") pos = `<div class="posbox wait"><div class="big">En revisión</div><div class="of">Con ${esc(nombreDe(t.manager_email))}</div></div>`;
     else if(t.estado==="Pendiente aprobación") pos = `<div class="posbox wait"><div class="big">En aprobación</div><div class="of">Esperando a ${esc(S.cfg.aprobacion.nombre || S.cfg.aprobacion.cargo || "el aprobador")}</div></div>`;
     else if(t.estado==="En espera de información") pos = `<div class="posbox wait"><div class="big">Tu respuesta</div><div class="of">Pricing necesita información</div></div>`;
@@ -1796,13 +1808,13 @@ async function revisarTicket(btn, id, dec, ceo, com, alTerminar){
    Aprobaciones
    ===================================================================== */
 function vAprobaciones(){
-  const prev = misPrevias().concat(rol()==="admin" ? S.tickets.filter(t => pasoActual(t) && lower(t.pre_email)!==S.me.email) : []);
+  const prev = misPrevias().concat(rol()==="admin" ? S.tickets.filter(t => pasoActual(t) && !aprobadoresActuales(t).includes(S.me.email)) : []);
   const pend = misAprobaciones().concat(rol()==="admin" ? S.tickets.filter(t => t.aprob_estado==="Pendiente" && lower(t.aprob_email)!==S.me.email) : []);
   const hechas = S.tickets.filter(t => lower(t.aprob_resuelto_por)===S.me.email || (lower(t.aprob_email)===S.me.email && ["Aprobado","Rechazado"].includes(t.aprob_estado))
     || (t.pre_pasos||[]).some(p => lower(p.resuelto_por)===S.me.email && ["Aprobado","Rechazado"].includes(p.estado) && !/automáticamente/.test(p.comentario||""))).slice(0,40);
-  const tarjeta = (t, previa) => { const p = pasoActual(t), para = previa ? t.pre_email : t.aprob_email;
+  const tarjeta = (t, previa) => { const p = pasoActual(t), paraL = previa ? aprobadoresActuales(t) : [lower(t.aprob_email)], para = paraL.includes(S.me.email) ? S.me.email : paraL[0];
     return `<div class="card">
-      <div class="row" style="gap:8px"><span class="code">${esc(t.codigo)}</span>${tagPrio(t.prioridad)}${tagAlerta(alertaDe(t))}${tagPrueba(t)}<span class="sub grow">${previa ? `recibida ${hace(t.created_at)}` : `enviada ${hace(t.aprob_enviado_at)}`}${lower(para)!==S.me.email?` · para ${esc(nombreDe(para))}`:""}</span></div>
+      <div class="row" style="gap:8px"><span class="code">${esc(t.codigo)}</span>${tagPrio(t.prioridad)}${tagAlerta(alertaDe(t))}${tagPrueba(t)}<span class="sub grow">${previa ? `recibida ${hace(t.created_at)}` : `enviada ${hace(t.aprob_enviado_at)}`}${!paraL.includes(S.me.email)?` · para ${esc(nombresDe(paraL))}`:(paraL.length>1?` · también la puede aprobar ${esc(nombresDe(paraL.filter(x => x!==S.me.email)))}`:"")}</span></div>
       ${previa ? `<div class="small" style="margin-top:6px">Tu aprobación como <b>${esc(p?.nombre||"")}</b> · ${esc(grupoNom(t.grupo))}</div>` : `<div class="small" style="margin-top:6px"><b>${esc(aprobTitulo())}</b></div>`}
       <h2 style="margin:6px 0 2px">${esc(t.titulo)}</h2>
       <div class="sub" style="margin-bottom:10px">${esc(tipoLargo(t))} · solicitado por ${esc(nombreDe(t.solicitante_email))}</div>
@@ -2087,7 +2099,7 @@ const dlUsuarios = () => `<datalist id="dl-us">${S.usuarios.filter(u => u.activo
 const correoOk = e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
 const cardFlujos = () => `
     <div class="card" style="margin-top:14px" id="flu-card"><h2>Grupos de solicitudes y flujos de aprobación</h2>
-      <p class="hint" style="margin-top:-6px">Cada grupo reúne tipos de solicitud y define quién aprueba <b>antes</b> del manager de Pricing, en el orden de la lista. Después sigue siempre el flujo de Pricing: <b>Manager de Pricing → CEO (si el manager lo pide) → Encargado</b>. El paso <b>Gerente del país</b> toma el gerente configurado para el país que elige el solicitante. Si quien aprueba es el mismo solicitante, ese paso se aprueba solo. Un grupo con solicitudes no se puede eliminar, solo inhabilitar.</p>
+      <p class="hint" style="margin-top:-6px">Cada grupo reúne tipos de solicitud y define quién aprueba <b>antes</b> del manager de Pricing, en el orden de la lista. Después sigue siempre el flujo de Pricing: <b>Manager de Pricing → CEO (si el manager lo pide) → Encargado</b>. El paso <b>Gerente del país</b> toma el gerente configurado para el país que elige el solicitante. Un paso puede tener <b>varios correos</b> separados por coma: aprueba el primero que responda. Si quien aprueba es el mismo solicitante, ese paso se aprueba solo. Un grupo con solicitudes no se puede eliminar, solo inhabilitar.</p>
       <div id="flu" class="grid" style="gap:12px"></div>
       <div class="row" style="margin-top:12px;flex-wrap:nowrap;max-width:520px"><input type="text" id="flu-n" placeholder="Nuevo grupo (ej. Solicitudes Proyectos)"><button class="btn sm" id="flu-add">Agregar grupo</button></div>
       <div class="row" style="justify-content:flex-end;margin-top:12px"><span class="hint grow" id="flu-sucio"></span><button class="btn pri" id="g_flu">Guardar grupos y flujos</button></div>${dlUsuarios()}</div>`;
@@ -2111,7 +2123,7 @@ function montarFlujos(guardar){
             <td><input type="text" class="p-nom" value="${esc(p.nombre||"")}" placeholder="Ej. Director de Marketing"></td>
             <td><select class="p-tipo"><option value="fijo" ${p.tipo!=="pais"?"selected":""}>Correo fijo</option><option value="pais" ${p.tipo==="pais"?"selected":""}>Gerente del país</option></select></td>
             <td>${p.tipo==="pais" ? `<span class="small muted">Según el país elegido (ver Países y gerentes)</span>${g.pide_pais?"":` <span class="small" style="color:var(--brick)">· activa "Pide país"</span>`}`
-                : `<input type="email" class="p-mail" list="dl-us" value="${esc(p.email||"")}" placeholder="nombre@legrand.com" style="${p.email?"":"border-color:var(--brick)"}">${p.email && !S.usuarios.some(x => lower(x.email)===lower(p.email)) ? `<div class="small muted">Aún no es usuario: al entrar con su correo se registra solo</div>` : ""}`}</td>
+                : `<input type="text" class="p-mail" value="${esc(correosDe(p.email).join(", "))}" placeholder="nombre@legrand.com (varios: sepáralos con coma)" style="${p.email?"":"border-color:var(--brick)"}">${correosDe(p.email).length>1 ? `<div class="small muted">Aprueba el primero que responda</div>` : ""}${correosDe(p.email).some(e => !S.usuarios.some(x => lower(x.email)===e)) ? `<div class="small muted">Alguno aún no es usuario: al entrar con su correo se registra solo</div>` : ""}`}</td>
             <td><div class="actions" style="flex-wrap:nowrap"><button class="btn sm p-up">▲</button><button class="btn sm p-dn">▼</button><button class="btn sm p-del" style="color:var(--brick)">✕</button></div></td></tr>`).join("")}
           </tbody></table></div>` : `<div class="muted small">Sin aprobaciones previas: va directo al manager de Pricing.</div>`}
         <div class="row" style="margin-top:8px;gap:8px"><button class="btn sm p-add">+ Agregar aprobador</button></div>
@@ -2126,7 +2138,7 @@ function montarFlujos(guardar){
       $$("[data-pi]", box).forEach(tr => { const i = +tr.dataset.pi, p = g.pasos[i];
         $(".p-nom",tr).onchange = e => { p.nombre = e.target.value.trim(); sucio(); pintar(); };
         $(".p-tipo",tr).onchange = e => { p.tipo = e.target.value; if(p.tipo==="pais"){ p.email = ""; if(!p.nombre) p.nombre = "Gerente de país"; } sucio(); pintar(); };
-        $(".p-mail",tr) && ($(".p-mail",tr).onchange = e => { const v = lower(e.target.value.trim()); if(v && !correoOk(v)) toast("Ese correo no parece válido", true); p.email = v; sucio(); pintar(); });
+        $(".p-mail",tr) && ($(".p-mail",tr).onchange = e => { const l = correosDe(e.target.value); if(l.some(x => !correoOk(x))) toast("Algún correo no parece válido", true); p.email = l.join(", "); sucio(); pintar(); });
         $(".p-up",tr).onclick = () => { if(i>0){ [g.pasos[i-1], g.pasos[i]] = [g.pasos[i], g.pasos[i-1]]; sucio(); pintar(); } };
         $(".p-dn",tr).onclick = () => { if(i<g.pasos.length-1){ [g.pasos[i+1], g.pasos[i]] = [g.pasos[i], g.pasos[i+1]]; sucio(); pintar(); } };
         $(".p-del",tr).onclick = () => { g.pasos.splice(i,1); sucio(); pintar(); };
@@ -2142,7 +2154,7 @@ function montarFlujos(guardar){
   $("#g_flu").onclick = async e => { const btn = e.currentTarget;
     for(const g of G) for(const p of (g.pasos||[])){
       if(!p.nombre) return toast(`Ponle nombre a cada paso del grupo "${g.nombre}"`, true);
-      if(p.tipo!=="pais" && p.email && !correoOk(p.email)) return toast(`Revisa el correo de "${p.nombre}" en "${g.nombre}"`, true);
+      if(p.tipo!=="pais" && correosDe(p.email).some(x => !correoOk(x))) return toast(`Revisa los correos de "${p.nombre}" en "${g.nombre}"`, true);
       if(p.tipo==="pais" && !g.pide_pais) return toast(`El grupo "${g.nombre}" tiene un paso de gerente de país: activa "Pide país"`, true);
     }
     await guardar(btn, "flujos", {grupos:G});
@@ -2163,13 +2175,13 @@ function montarPaises(guardar){
   const pintar = () => {
     $("#pai-l").innerHTML = L.map((p,i) => { const u = uso(p.nombre); return `<tr data-pa="${i}" style="${p.activo===false?"opacity:.6":""}">
       <td><input type="text" class="pa-n" value="${esc(p.nombre)}" ${u?`disabled title="Tiene solicitudes: no se puede renombrar"`:""}></td>
-      <td><input type="email" class="pa-m" list="dl-us" value="${esc(p.gerente_email||"")}" placeholder="gerente@legrand.com" style="${p.gerente_email?"":"border-color:var(--brick)"}"></td>
+      <td><input type="text" class="pa-m" value="${esc(correosDe(p.gerente_email).join(", "))}" placeholder="gerente@legrand.com (varios: con coma)" style="${p.gerente_email?"":"border-color:var(--brick)"}"></td>
       <td><label class="check"><input type="checkbox" class="pa-a" ${p.activo!==false?"checked":""}></label></td>
       <td class="r num">${u}</td>
       <td class="r">${i>0?`<a href="#" class="pa-up">▲</a> `:""}${i<L.length-1?`<a href="#" class="pa-dn">▼</a> `:""}${u?"":`<a href="#" class="pa-x" style="color:var(--brick);margin-left:6px">Quitar</a>`}</td></tr>`; }).join("");
     $$("[data-pa]").forEach(tr => { const i = +tr.dataset.pa, p = L[i];
       $(".pa-n",tr).onchange = e => { const n = e.target.value.trim(); if(!n || L.some((x,j) => j!==i && lower(x.nombre)===lower(n))){ toast("Nombre inválido o repetido", true); return pintar(); } p.nombre = n; sucio(); };
-      $(".pa-m",tr).onchange = e => { const v = lower(e.target.value.trim()); if(v && !correoOk(v)) toast("Ese correo no parece válido", true); p.gerente_email = v; sucio(); pintar(); };
+      $(".pa-m",tr).onchange = e => { const l = correosDe(e.target.value); if(l.some(x => !correoOk(x))) toast("Algún correo no parece válido", true); p.gerente_email = l.join(", "); sucio(); pintar(); };
       $(".pa-a",tr).onchange = e => { p.activo = e.target.checked; sucio(); pintar(); };
       $(".pa-up",tr) && ($(".pa-up",tr).onclick = e => { e.preventDefault(); [L[i-1], L[i]] = [L[i], L[i-1]]; sucio(); pintar(); });
       $(".pa-dn",tr) && ($(".pa-dn",tr).onclick = e => { e.preventDefault(); [L[i+1], L[i]] = [L[i], L[i+1]]; sucio(); pintar(); });
@@ -2182,7 +2194,7 @@ function montarPaises(guardar){
     L.push({nombre:n, activo:true, gerente_email:""}); $("#pai-n").value = ""; sucio(); pintar(); };
   $("#pai-n").onkeydown = e => { if(e.key==="Enter"){ e.preventDefault(); $("#pai-add").click(); } };
   $("#g_pai").onclick = async e => { const btn = e.currentTarget;
-    const mal = L.find(p => p.gerente_email && !correoOk(p.gerente_email)); if(mal) return toast(`Revisa el correo del gerente de ${mal.nombre}`, true);
+    const mal = L.find(p => correosDe(p.gerente_email).some(x => !correoOk(x))); if(mal) return toast(`Revisa el correo del gerente de ${mal.nombre}`, true);
     await guardar(btn, "paises", {lista:L});
     const faltan = L.filter(p => p.activo!==false && !p.gerente_email).map(p => p.nombre);
     $("#pai-sucio").innerHTML = faltan.length ? `<span style="color:var(--brick)">Sin gerente: ${esc(faltan.join(", "))}. Las solicitudes de esos países no se podrán enviar hasta configurarlo.</span>` : ""; };
@@ -2468,7 +2480,7 @@ function abrirNuevo(gid){
         modal(`<div class="modal-h"><div><div class="code">${esc(nuevo.codigo)}</div><h1>¡Solicitud enviada!</h1></div><button class="x">×</button></div>
           <div class="ok-pop">
             <p style="margin-top:0">${nuevo.estado==="Aprobación previa"
-              ? `Tu solicitud pasa primero a la aprobación de <b>${esc(pasoActual(nuevo)?.nombre||"")}</b> (${esc(nombreDe(nuevo.pre_email))})${(nuevo.pre_pasos||[]).length>1?" y luego a las demás aprobaciones previas":""}. Después sigue a la <b>revisión del manager de Pricing</b> y a la <b>cola de atención</b>.`
+              ? `Tu solicitud pasa primero a la aprobación de <b>${esc(pasoActual(nuevo)?.nombre||"")}</b> (${esc(nombresDe(aprobadoresActuales(nuevo)))})${(nuevo.pre_pasos||[]).length>1?" y luego a las demás aprobaciones previas":""}. Después sigue a la <b>revisión del manager de Pricing</b> y a la <b>cola de atención</b>.`
               : nuevo.estado==="Revisión manager"
               ? `Tu solicitud pasa primero a la <b>revisión del manager de Pricing</b>. Una vez aprobada, entra a la <b>cola de atención</b> del equipo de Pricing.`
               : `Tu solicitud pasó a la <b>cola de atención</b> del equipo de Pricing${pos?` (posición <b>#${pos}</b>)`:""}.`}</p>
