@@ -147,6 +147,11 @@ input:disabled,select:disabled,textarea:disabled{background:var(--surface-2);col
 @media (max-width:640px){.form{grid-template-columns:1fr}}
 .check{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}
 .check input{width:18px;height:18px;accent-color:var(--green)}
+.dash-tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:12px}
+.dash-tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;font-weight:600;color:var(--ink-2);margin-bottom:-1px}
+.dash-tabs button.on{color:var(--green);border-bottom-color:var(--green)}
+.dash-frame{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden;height:calc(100vh - 250px);min-height:480px}
+.dash-frame iframe{width:100%;height:100%;border:0;display:block}
 .seg{display:inline-flex;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:3px;gap:2px}
 .seg button{border:0;background:none;padding:6px 12px;border-radius:8px;font-weight:600;color:var(--ink-2)}
 .seg button.on{background:var(--green);color:var(--on-primary)}
@@ -354,6 +359,7 @@ const CFG_DEFAULT = {
     {id:"mkt", nombre:"Solicitudes Marketing", activo:true, pide_pais:false, pasos:[{nombre:"Director de Marketing", tipo:"fijo", email:""}]},
     {id:"com", nombre:"Solicitudes Comercial", activo:true, pide_pais:true, pasos:[{nombre:"Gerente de país", tipo:"pais", email:""},{nombre:"Director Comercial", tipo:"fijo", email:""}]},
     {id:"ant", nombre:"Anteriores", activo:false, pide_pais:false, pasos:[]}]},
+  dashboards:{lista:[]},
   paises:{lista:["Costa Rica","Panamá","Nicaragua","Guatemala","El Salvador","República Dominicana","Caribe"].map(n => ({nombre:n, activo:true, gerente_email:""}))},
   estados:{lista:[]},
   aprobacion:{titulo:"Aprobación CEO", nombre:"", cargo:"CEO", email:""},
@@ -1097,7 +1103,7 @@ setInterval(async () => {
   if(!DEMO && sesionVencida()){ await API.salir(); location.reload(); return; }
   if($("#modal-root").innerHTML || $("#np-root").innerHTML) return;
   // no redibujar pantallas de edición (se perderían cambios sin guardar) ni si se está escribiendo en un campo
-  if(["config","usuarios"].includes(S.tab)) return;
+  if(["config","usuarios","dashboards"].includes(S.tab)) return;
   const foco = document.activeElement; if(foco && foco.closest && foco.closest("#main") && /^(INPUT|TEXTAREA|SELECT)$/.test(foco.tagName)) return;
   try{ await recargar(); pintarApp(true); }catch(e){}
 }, 60000);
@@ -1277,18 +1283,47 @@ function pintarSinAcceso(){
 /* =====================================================================
    Estructura principal
    ===================================================================== */
+/* ---------- Dashboards externos (Power BI embebido) ---------- */
+const ROLES_DASH = ["solicitante","aprobador","encargado","manager"];
+const dashLista = () => (S.cfg.dashboards?.lista || []);
+const misDash = () => dashLista().filter(d => d.activo!==false && d.url && (rol()==="admin" || (d.roles||ROLES_DASH).includes(rol())));
+// acepta el enlace o el código <iframe ...> completo que da Power BI
+function urlDash(v){
+  v = String(v||"").trim(); const m = v.match(/src\s*=\s*["']([^"']+)["']/i); if(m) v = m[1];
+  v = v.replace(/&amp;/g,"&");
+  try{ const u = new URL(v); return u.protocol==="https:" ? u.href : ""; }catch(e){ return ""; }
+}
+function vDashboards(){
+  const L = misDash();
+  if(!L.length){
+    $("#main").innerHTML = `<div class="page-h"><div class="grow"><h1>Dashboards externos</h1></div></div>
+      <div class="card"><div class="empty">Todavía no hay dashboards configurados.${rol()==="admin" ? ` Agrégalos en <a href="#" id="dash-cfg">Configuración → Dashboards externos</a>.` : ""}</div></div>`;
+    $("#dash-cfg") && ($("#dash-cfg").onclick = e => { e.preventDefault(); S.tab = "config"; pintarApp(); setTimeout(() => $("#dash-card")?.scrollIntoView({behavior:"smooth"}), 200); });
+    return;
+  }
+  if(!L.some(d => d.id===S.dash)) S.dash = L[0].id;
+  const d = L.find(x => x.id===S.dash);
+  $("#main").innerHTML = `<div class="page-h"><div class="grow"><h1>Dashboards externos</h1></div>
+      <a class="btn sm" href="${esc(d.url)}" target="_blank" rel="noopener">Abrir en pestaña nueva ↗</a></div>
+    ${L.length>1 ? `<div class="dash-tabs" id="dtabs">${L.map(x => `<button data-d="${esc(x.id)}" class="${x.id===S.dash?"on":""}">${esc(x.nombre)}</button>`).join("")}</div>` : `<h2 style="margin:0 0 10px">${esc(d.nombre)}</h2>`}
+    <div class="dash-frame"><iframe src="${esc(d.url)}" title="${esc(d.nombre)}" allowfullscreen loading="lazy"></iframe></div>
+    <p class="hint" style="margin-top:8px">Si el reporte pide iniciar sesión, entra con tu cuenta de Microsoft de Legrand; solo verás los reportes a los que tienes acceso en Power BI.</p>`;
+  $$("#dtabs button").forEach(b => b.onclick = () => { S.dash = b.dataset.d; vDashboards(); });
+}
+
 function tabsRol(){
   const T = {inicio:["inicio", rol()==="manager" ? "Cola" : "Inicio"], tickets:["tickets","Tickets"], analitica:["analitica","Analítica"],
     horas:["horas","Horas"], aprob:["aprobaciones","Aprobaciones", nAprob()], mis:["mis","Mis solicitudes"],
     rev:["revision","Revisión", misRevisiones().length],
-    usuarios:["usuarios","Usuarios"], config:["config","Configuración"]};
+    usuarios:["usuarios","Usuarios"], config:["config","Configuración"], dash:["dashboards","Dashboards Externos"]};
+  const conDash = l => (rol()==="admin" || misDash().length) ? (() => { const i = l.findIndex(x => x===T.usuarios || x===T.config); return i<0 ? [...l, T.dash] : [...l.slice(0,i), T.dash, ...l.slice(i)]; })() : l;
   const conAprob = l => nAprob() && !l.includes(T.aprob) ? [l[0], T.aprob, ...l.slice(1)] : l;
   switch(rol()){
-    case "solicitante": return conAprob([T.mis]);
-    case "aprobador":   return [T.aprob, T.tickets, T.mis];
-    case "encargado":   return conAprob([T.inicio, T.tickets, T.mis, T.config]);
-    case "manager":     return conAprob([T.rev, T.analitica, T.inicio, T.tickets, T.mis, T.config]);
-    default:            return [T.inicio, T.rev, T.tickets, T.analitica, T.aprob, T.mis, T.usuarios, T.config];
+    case "solicitante": return conDash(conAprob([T.mis]));
+    case "aprobador":   return conDash([T.aprob, T.tickets, T.mis]);
+    case "encargado":   return conDash(conAprob([T.inicio, T.tickets, T.mis, T.config]));
+    case "manager":     return conDash(conAprob([T.rev, T.analitica, T.inicio, T.tickets, T.mis, T.config]));
+    default:            return conDash([T.inicio, T.rev, T.tickets, T.analitica, T.aprob, T.mis, T.usuarios, T.config]);
   }
 }
 function pintarApp(silencioso=false){
@@ -1317,7 +1352,7 @@ function pintarApp(silencioso=false){
   $("#mipin") && ($("#mipin").onclick = () => pintarCambioPin(false));
   $("#salir").onclick = async () => { await API.salir(); S.me=null; S.user=null; DEMO ? pintarLogin() : location.reload(); };
   $("#demosw") && ($("#demosw").onchange = async e => { await API.login(e.target.value); S.me=null; iniciar(); });
-  ({inicio:vInicio, revision:vRevision, tickets:vTickets, analitica:vAnalitica, horas:vHoras, aprobaciones:vAprobaciones, mis:vMis, usuarios:vUsuarios, config:vConfig}[S.tab] || vMis)();
+  ({inicio:vInicio, revision:vRevision, tickets:vTickets, analitica:vAnalitica, horas:vHoras, aprobaciones:vAprobaciones, mis:vMis, usuarios:vUsuarios, config:vConfig, dashboards:vDashboards}[S.tab] || vMis)();
   if(silencioso) window.scrollTo(0, scroll);
 }
 async function refrescar(){ try{ await recargar(); pintarApp(true); }catch(e){ fallo(e); } }
@@ -2199,6 +2234,45 @@ function montarPaises(guardar){
     const faltan = L.filter(p => p.activo!==false && !p.gerente_email).map(p => p.nombre);
     $("#pai-sucio").innerHTML = faltan.length ? `<span style="color:var(--brick)">Sin gerente: ${esc(faltan.join(", "))}. Las solicitudes de esos países no se podrán enviar hasta configurarlo.</span>` : ""; };
 }
+/* ---------- Dashboards externos (solo admin) ---------- */
+const cardDashboards = () => rol()!=="admin" ? "" : `
+    <div class="card" style="margin-top:14px" id="dash-card"><h2>Dashboards externos (Power BI)</h2>
+      <p class="hint" style="margin-top:-6px">Cada reporte es una pestaña dentro de <b>Dashboards Externos</b>. En Power BI usa <b>Archivo → Insertar informe → Sitio web o portal</b> y pega aquí el enlace (o el código &lt;iframe&gt; completo). Quien lo abra debe tener acceso al reporte en Power BI. Marca qué roles lo ven; el administrador ve todos.</p>
+      <div class="tbl-wrap"><table><thead><tr><th style="width:220px">Nombre de la pestaña</th><th>Enlace para insertar</th><th style="width:330px">Lo ven</th><th style="width:90px">Disponible</th><th style="width:110px"></th></tr></thead><tbody id="dash-l"></tbody></table></div>
+      <div class="row" style="justify-content:space-between;margin-top:12px"><button class="btn sm" id="dash-add">+ Agregar dashboard</button>
+        <div class="row"><span class="hint" id="dash-sucio"></span><button class="btn pri" id="g_dash">Guardar dashboards</button></div></div></div>`;
+function montarDashboards(guardar){
+  const L = structuredClone(dashLista());
+  const sucio = () => { $("#dash-sucio").textContent = "Cambios sin guardar"; };
+  const NOM = {solicitante:"Solicitante", aprobador:"Aprobador", encargado:"Encargado", manager:"Manager"};
+  const pintar = () => {
+    $("#dash-l").innerHTML = L.length ? L.map((d,i) => `<tr data-db="${i}" style="${d.activo===false?"opacity:.6":""}">
+      <td><input type="text" class="db-n" value="${esc(d.nombre)}" placeholder="Ej. Ventas por país"></td>
+      <td><input type="text" class="db-u" value="${esc(d.url)}" placeholder="https://app.powerbi.com/reportEmbed?reportId=…" style="${urlDash(d.url)?"":"border-color:var(--brick)"}"></td>
+      <td><div class="row" style="gap:10px;flex-wrap:wrap">${ROLES_DASH.map(r => `<label class="check small"><input type="checkbox" class="db-r" value="${r}" ${(d.roles||ROLES_DASH).includes(r)?"checked":""}> ${NOM[r]}</label>`).join("")}</div></td>
+      <td><label class="check"><input type="checkbox" class="db-a" ${d.activo!==false?"checked":""}></label></td>
+      <td class="r">${i>0?`<a href="#" class="db-up">▲</a> `:""}${i<L.length-1?`<a href="#" class="db-dn">▼</a> `:""}<a href="#" class="db-x" style="color:var(--brick);margin-left:6px">Quitar</a></td></tr>`).join("")
+      : `<tr><td colspan="5" class="muted">Sin dashboards. Presiona <b>+ Agregar dashboard</b>.</td></tr>`;
+    $$("[data-db]").forEach(tr => { const i = +tr.dataset.db, d = L[i];
+      $(".db-n",tr).oninput = e => { d.nombre = e.target.value; sucio(); };
+      $(".db-u",tr).onchange = e => { const u = urlDash(e.target.value); if(e.target.value.trim() && !u) toast("El enlace debe empezar con https://", true); d.url = u || e.target.value.trim(); e.target.value = d.url; e.target.style.borderColor = u ? "" : "var(--brick)"; sucio(); };
+      $$(".db-r",tr).forEach(c => c.onchange = () => { d.roles = $$(".db-r",tr).filter(x => x.checked).map(x => x.value); sucio(); });
+      $(".db-a",tr).onchange = e => { d.activo = e.target.checked; sucio(); pintar(); };
+      $(".db-up",tr) && ($(".db-up",tr).onclick = e => { e.preventDefault(); [L[i-1], L[i]] = [L[i], L[i-1]]; sucio(); pintar(); });
+      $(".db-dn",tr) && ($(".db-dn",tr).onclick = e => { e.preventDefault(); [L[i+1], L[i]] = [L[i], L[i+1]]; sucio(); pintar(); });
+      $(".db-x",tr).onclick = e => { e.preventDefault(); if(!confirm(`¿Quitar "${d.nombre||"este dashboard"}"?`)) return; L.splice(i,1); sucio(); pintar(); };
+    });
+  };
+  pintar();
+  $("#dash-add").onclick = () => { L.push({id:"d"+Date.now().toString(36), nombre:"", url:"", activo:true, roles:[...ROLES_DASH]}); sucio(); pintar(); $$(".db-n").at(-1).focus(); };
+  $("#g_dash").onclick = async e => { const btn = e.currentTarget;
+    for(const d of L){ d.nombre = d.nombre.trim();
+      if(!d.nombre) return toast("Falta el nombre de algún dashboard", true);
+      if(!urlDash(d.url)) return toast(`Revisa el enlace de "${d.nombre}"`, true);
+      d.url = urlDash(d.url); }
+    if(new Set(L.map(d => lower(d.nombre))).size !== L.length) return toast("Hay dos dashboards con el mismo nombre", true);
+    await guardar(btn, "dashboards", {lista:L}); $("#dash-sucio").textContent = ""; pintarApp(); };
+}
 /* ---------- Manager y encargado por tipo (admin y manager de Pricing) ---------- */
 function cardAsignacion(){
   const c = S.cfg, as = c.asignacion, rv = c.revision || {default_email:"", por_tipo:{}};
@@ -2234,6 +2308,7 @@ function vConfigEquipo(){
   const guardar = async (btn, clave, valor) => { try{ await conBoton(btn, () => API.guardarConfig(clave, valor)); S.cfg[clave] = valor; toast("Configuración guardada"); }catch(e){ fallo(e); } };
   montarEstados(guardar); montarEditorFormulario(guardar);
   if($("#flu-card")){ montarFlujos(guardar); montarPaises(guardar); }
+  if($("#dash-card")) montarDashboards(guardar);
   if($("#g_as")) montarAsignacion();
 }
 
@@ -2280,6 +2355,7 @@ async function vConfig(){
 
     ${hayGrupos() ? cardFlujos() + cardPaises() : ""}
     ${cardAsignacion()}
+    ${cardDashboards()}
 
     ${cardFormulario()}
     ${cardEstados()}
@@ -2311,6 +2387,7 @@ async function vConfig(){
   $("#g_prueba").onclick = async e => { try{ await conBoton(e.currentTarget, () => API.pruebaCorreo()); toast(S.cfg.flow_url ? "Correo de prueba enviado al flujo" : "Aviso de prueba creado (sin flujo configurado)"); cargarLog(); await recargar(); }catch(err){ fallo(err); } };
   montarEstados(guardar); montarEditorFormulario(guardar); montarAsignacion();
   if($("#flu-card")){ montarFlujos(guardar); montarPaises(guardar); }
+  if($("#dash-card")) montarDashboards(guardar);
 
   const cargarTpl = () => { const p = S.cfg.plantillas[$("#c_ev").value] || {asunto:"",cuerpo:""}; $("#c_as").value = p.asunto||""; $("#c_cu").value = p.cuerpo||""; };
   $("#c_ev").onchange = cargarTpl; cargarTpl();
